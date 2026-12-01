@@ -26,6 +26,7 @@ import net.runelite.api.Item;
 import net.runelite.api.NPC;
 import net.runelite.api.NPCComposition;
 import net.runelite.api.ItemContainer;
+import net.runelite.api.MessageNode;
 import net.runelite.api.Player;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameTick;
@@ -36,6 +37,7 @@ import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.NpcID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
+import net.runelite.client.chat.ChatCommandManager;
 import net.runelite.client.chat.ChatMessageBuilder;
 import net.runelite.client.chat.ChatMessageManager;
 import net.runelite.client.chat.QueuedMessage;
@@ -87,6 +89,9 @@ public class DryRatePlugin extends Plugin
 	private ChatMessageManager chatMessageManager;
 
 	@Inject
+	private ChatCommandManager chatCommandManager;
+
+	@Inject
 	private DryRateConfig config;
 
 	@Inject
@@ -133,12 +138,24 @@ public class DryRatePlugin extends Plugin
 			.build();
 		clientToolbar.addNavigation(navButton);
 
+		chatCommandManager.registerCommand(ChatCommands.DRY, this::onDryCommand);
+		for (String command : ChatCommands.RAID_COMMANDS.keySet())
+		{
+			chatCommandManager.registerCommand(command, this::onDryCommand);
+		}
+
 		clientThread.invokeLater(this::loadProfile);
 	}
 
 	@Override
 	protected void shutDown()
 	{
+		chatCommandManager.unregisterCommand(ChatCommands.DRY);
+		for (String command : ChatCommands.RAID_COMMANDS.keySet())
+		{
+			chatCommandManager.unregisterCommand(command);
+		}
+
 		clientToolbar.removeNavigation(navButton);
 		pendingSummaries.clear();
 		navButton = null;
@@ -271,6 +288,48 @@ public class DryRatePlugin extends Plugin
 		}
 	}
 
+	/**
+	 * Replaces the local player's own !dry command in their chatbox with their streaks, the same way RuneLite's
+	 * built-in !kc command works. Other players' commands are left alone, as their streaks aren't known here.
+	 */
+	private void onDryCommand(ChatMessage chatMessage, String message)
+	{
+		if (!config.chatCommands() || tracker == null)
+		{
+			return;
+		}
+
+		final boolean own = chatMessage.getType() == ChatMessageType.PRIVATECHATOUT || isLocalPlayer(chatMessage.getName());
+		if (!own)
+		{
+			return;
+		}
+
+		final String command = message.trim().split("\\s+", 2)[0];
+		final Raid raid = ChatCommands.raidFor(command, message);
+		final String response;
+		if (raid != null)
+		{
+			response = ChatCommands.single(raid, tracker.getRecord(raid));
+		}
+		else
+		{
+			final Map<Raid, RaidRecord> records = new EnumMap<>(Raid.class);
+			for (Raid r : Raid.values())
+			{
+				if (isTracked(r))
+				{
+					records.put(r, tracker.getRecord(r));
+				}
+			}
+			response = ChatCommands.all(records);
+		}
+
+		final MessageNode node = chatMessage.getMessageNode();
+		node.setRuneLiteFormatMessage(response);
+		client.refreshChat();
+	}
+
 	// ------------------------------------------------------------------ helpers
 
 	private void readRewardChest(Raid raid, @Nullable ItemContainer container)
@@ -391,8 +450,12 @@ public class DryRatePlugin extends Plugin
 		return local == null ? null : Text.sanitize(local.getName());
 	}
 
-	private boolean isLocalPlayer(String name)
+	private boolean isLocalPlayer(@Nullable String name)
 	{
+		if (name == null)
+		{
+			return false;
+		}
 		final String local = localPlayerName();
 		return local != null && local.equalsIgnoreCase(Text.sanitize(name));
 	}

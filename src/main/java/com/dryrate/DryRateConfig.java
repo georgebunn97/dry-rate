@@ -95,4 +95,17 @@ public interface DryRateConfig extends Config
 	{
 		return true;
 	}
+
+	@ConfigItem(
+		keyName = "chatCommands",
+		name = "!dry commands",
+		description = "Type !dry in any chat to show your dry streaks for every raid, or !drycox, !drytob, !drytoa or !drytfa"
+			+ " for one raid. Only you see the streaks; other players see the command you typed",
+		section = chatSection,
+		position = 2
+	)
+	default boolean chatCommands()
+	{
+		return true;
+	}
 }

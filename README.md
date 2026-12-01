@@ -17,6 +17,9 @@ A RuneLite plugin that tracks how long you've gone without a purple in every Old
   and how long you were dry.
 - **Longest streaks**: your longest personal and team dry streaks.
 - **Chat summaries**: optionally post your streaks to chat after each raid, and how long you were dry when a purple drops.
+- **Chat commands**: type `!dry` in any chat for your streaks in every raid, or `!drycox`, `!drytob`, `!drytoa` or
+  `!drytfa` (also `!dry tob` and so on) for one raid. Your own message is replaced with your streaks in your chatbox,
+  the same way RuneLite's `!kc` command works. Other players see the command you typed.
 - **Per-account data**: streaks are saved against your RuneScape profile, so each account keeps its own.
 
 ## How it works
@@ -43,6 +46,7 @@ The same purple is never counted twice, even when the chat broadcast and the rew
 | Raids | Track each raid (untracked raids are hidden from the panel) | On |
 | Chat messages | Dry streak after each raid | On |
 | Chat messages | Purple summary | On |
+| Chat messages | !dry commands | On |
 
 Each raid has a **Reset** button in its expanded view if you want to start that raid's tracking again.
 
