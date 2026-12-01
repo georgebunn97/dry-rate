@@ -1,0 +1,65 @@
+package com.dryrate.data;
+
+import java.util.ArrayList;
+import java.util.List;
+import lombok.Data;
+
+/**
+ * Everything tracked for one raid on one account.
+ */
+@Data
+public class RaidRecord
+{
+	/**
+	 * Completion count of the first raid tracked, or null when nothing has been tracked yet.
+	 */
+	private Integer startKc;
+	/**
+	 * Epoch millis of the first tracked completion.
+	 */
+	private long trackingSince;
+	/**
+	 * Completion count reported by the most recent tracked raid.
+	 */
+	private Integer lastKc;
+	private int completions;
+	private int personalStreak;
+	private int teamStreak;
+	private int longestPersonalStreak;
+	private int longestTeamStreak;
+	private List<PurpleDrop> drops = new ArrayList<>();
+
+	public boolean isTracking()
+	{
+		return startKc != null;
+	}
+
+	public List<PurpleDrop> getDrops()
+	{
+		if (drops == null)
+		{
+			drops = new ArrayList<>();
+		}
+		return drops;
+	}
+
+	public long countMine()
+	{
+		return getDrops().stream().filter(PurpleDrop::isMine).count();
+	}
+
+	public long countMine(int itemId)
+	{
+		return getDrops().stream().filter(d -> d.isMine() && d.getItemId() == itemId).count();
+	}
+
+	public long countOthers(int itemId)
+	{
+		return getDrops().stream().filter(d -> !d.isMine() && d.getItemId() == itemId).count();
+	}
+
+	public long countUnknownOthers()
+	{
+		return getDrops().stream().filter(d -> !d.isMine() && !d.isKnownItem()).count();
+	}
+}

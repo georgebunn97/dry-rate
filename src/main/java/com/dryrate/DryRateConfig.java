@@ -3,68 +3,96 @@ package com.dryrate;
 import net.runelite.client.config.Config;
 import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
+import net.runelite.client.config.ConfigSection;
 
-@ConfigGroup("dryrate")
+@ConfigGroup(DryRateConfig.GROUP)
 public interface DryRateConfig extends Config
 {
-	@ConfigItem(
-		keyName = "showNotifications",
-		name = "Show notifications",
-		description = "Show notifications when you go dry or get a unique"
+	String GROUP = "dryrate";
+
+	@ConfigSection(
+		name = "Raids",
+		description = "Which raids to track and show in the side panel",
+		position = 0
 	)
-	default boolean showNotifications()
+	String raidsSection = "raids";
+
+	@ConfigSection(
+		name = "Chat messages",
+		description = "Messages added to your chatbox",
+		position = 1
+	)
+	String chatSection = "chat";
+
+	@ConfigItem(
+		keyName = "trackCox",
+		name = "Chambers of Xeric",
+		description = "Track Chambers of Xeric, including Challenge Mode",
+		section = raidsSection,
+		position = 0
+	)
+	default boolean trackCox()
 	{
 		return true;
 	}
 
 	@ConfigItem(
-		keyName = "trackToB",
-		name = "Track Theatre of Blood",
-		description = "Track dry streaks for Theatre of Blood"
+		keyName = "trackTob",
+		name = "Theatre of Blood",
+		description = "Track Theatre of Blood normal and Hard Mode. Entry Mode is never counted as it cannot award purples",
+		section = raidsSection,
+		position = 1
 	)
-	default boolean trackToB()
+	default boolean trackTob()
 	{
 		return true;
 	}
 
 	@ConfigItem(
-		keyName = "trackToA",
-		name = "Track Tombs of Amascut",
-		description = "Track dry streaks for Tombs of Amascut"
+		keyName = "trackToa",
+		name = "Tombs of Amascut",
+		description = "Track Tombs of Amascut at every raid level",
+		section = raidsSection,
+		position = 2
 	)
-	default boolean trackToA()
+	default boolean trackToa()
 	{
 		return true;
 	}
 
 	@ConfigItem(
-		keyName = "trackCoX",
-		name = "Track Chambers of Xeric",
-		description = "Track dry streaks for Chambers of Xeric"
+		keyName = "trackTfa",
+		name = "The Fractured Archive",
+		description = "Track The Fractured Archive",
+		section = raidsSection,
+		position = 3
 	)
-	default boolean trackCoX()
+	default boolean trackTfa()
 	{
 		return true;
 	}
 
 	@ConfigItem(
-		keyName = "resetConfirmation",
-		name = "Confirm resets",
-		description = "Ask for confirmation before resetting dry streak counters"
+		keyName = "completionMessage",
+		name = "Dry streak after each raid",
+		description = "Show your personal and team dry streak in chat when you complete a raid",
+		section = chatSection,
+		position = 0
 	)
-	default boolean resetConfirmation()
+	default boolean completionMessage()
 	{
 		return true;
 	}
 
 	@ConfigItem(
-		keyName = "teamDropResets",
-		name = "Team drops reset streaks",
-		description = "Reset your dry streak when anyone in your team gets a unique (not just you)",
-		position = 4
+		keyName = "purpleMessage",
+		name = "Purple summary",
+		description = "Show how long you were dry in chat when you or your team gets a purple",
+		section = chatSection,
+		position = 1
 	)
-	default boolean teamDropResets()
+	default boolean purpleMessage()
 	{
-		return false;
+		return true;
 	}
-} 
+}

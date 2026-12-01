@@ -10,4 +10,4 @@ public class DryRatePluginTest
 		ExternalPluginManager.loadBuiltin(DryRatePlugin.class);
 		RuneLite.main(args);
 	}
-} 
+}
