@@ -13,7 +13,10 @@ import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -21,6 +24,8 @@ public class RaidTrackerTest
 {
 	private static final UniqueItem TBOW = Raid.COX.getUniques().get(0);
 	private static final UniqueItem KODAI = Raid.COX.getUniques().get(1);
+	private static final UniqueItem SCYTHE = Raid.TOB.uniqueById(net.runelite.api.gameval.ItemID.SCYTHE_OF_VITUR_UNCHARGED);
+	private static final UniqueItem FANG = Raid.TOA.uniqueById(net.runelite.api.gameval.ItemID.OSMUMTENS_FANG);
 	private static final UniqueItem RONDACHE = Raid.TFA.uniqueById(net.runelite.api.gameval.ItemID.RONDACHE);
 
 	private MutableClock clock;
@@ -157,6 +162,132 @@ public class RaidTrackerTest
 		tracker.reset(Raid.COX);
 		assertFalse(tracker.getRecord(Raid.COX).isTracking());
 		assertEquals(3, tracker.getRecord(Raid.TOB).getCompletions());
+	}
+
+	@Test
+	public void streaksStartAgainAfterAPurpleAndKeepTheirLongest()
+	{
+		completeRaids(Raid.TOB, 1, 6);
+		clock.advance(Duration.ofMinutes(1));
+		tracker.onPurple(Raid.TOB, SCYTHE, "Me", true);
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.TOB, 7);
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.TOB, 8);
+
+		final RaidRecord record = tracker.getRecord(Raid.TOB);
+		assertEquals(2, record.getPersonalStreak());
+		assertEquals(2, record.getTeamStreak());
+		assertEquals(6, record.getLongestPersonalStreak());
+		assertEquals(6, record.getLongestTeamStreak());
+		assertEquals(5, record.getDrops().get(0).getPersonalDryBefore());
+		assertEquals(5, record.getDrops().get(0).getTeamDryBefore());
+		assertEquals(6, record.getDrops().get(0).getKc());
+		assertEquals(Integer.valueOf(1), record.getStartKc());
+	}
+
+	@Test
+	public void purplesOnlyAffectTheirOwnRaid()
+	{
+		completeRaids(Raid.COX, 1, 3);
+		completeRaids(Raid.TOB, 1, 3);
+		tracker.onPurple(Raid.TOB, SCYTHE, "Me", true);
+
+		assertEquals(3, tracker.getRecord(Raid.COX).getPersonalStreak());
+		assertEquals(3, tracker.getRecord(Raid.COX).getTeamStreak());
+		assertTrue(tracker.getRecord(Raid.COX).getDrops().isEmpty());
+		assertEquals(0, tracker.getRecord(Raid.TOB).getPersonalStreak());
+	}
+
+	@Test
+	public void pendingPurpleWaitsForItsOwnRaidsCompletion()
+	{
+		completeRaids(Raid.COX, 1, 2);
+		clock.advance(Duration.ofMinutes(20));
+
+		assertEquals(RaidTracker.Result.PENDING, tracker.onPurple(Raid.TOB, SCYTHE, "Someone", false));
+		assertEquals(RaidTracker.Result.DUPLICATE, tracker.onPurple(Raid.TOB, SCYTHE, "someone", false));
+
+		// A CoX completion doesn't pick up the ToB purple
+		tracker.onCompletion(Raid.COX, 3);
+		assertTrue(tracker.getRecord(Raid.COX).getDrops().isEmpty());
+
+		clock.advance(Duration.ofSeconds(5));
+		tracker.onCompletion(Raid.TOB, 50);
+		final RaidRecord tob = tracker.getRecord(Raid.TOB);
+		assertEquals(1, tob.getDrops().size());
+		assertEquals("Someone", tob.getDrops().get(0).getReceiver());
+		assertEquals(50, tob.getDrops().get(0).getKc());
+		assertEquals(0, tob.getTeamStreak());
+		assertEquals(1, tob.getPersonalStreak());
+	}
+
+	@Test
+	public void windowStaysOpenForEightMinutes()
+	{
+		completeRaids(Raid.TOA, 1, 1);
+		clock.advance(RaidTracker.WINDOW.minusSeconds(1));
+		assertEquals(RaidTracker.Result.APPLIED, tracker.onPersonalChestPurple(Raid.TOA, FANG, "Me"));
+
+		completeRaids(Raid.TFA, 1, 1);
+		clock.advance(RaidTracker.WINDOW.plusSeconds(1));
+		assertEquals(RaidTracker.Result.IGNORED, tracker.onPersonalChestPurple(Raid.TFA, RONDACHE, "Me"));
+	}
+
+	@Test
+	public void sameItemForDifferentPlayersCountsTwice()
+	{
+		completeRaids(Raid.TOA, 1, 1);
+		assertEquals(RaidTracker.Result.APPLIED, tracker.onPurple(Raid.TOA, FANG, "Alice", false));
+		assertEquals(RaidTracker.Result.APPLIED, tracker.onPurple(Raid.TOA, FANG, "Bob", false));
+		assertEquals(RaidTracker.Result.APPLIED, tracker.onPurple(Raid.TOA, FANG, "Me", true));
+		assertEquals(RaidTracker.Result.DUPLICATE, tracker.onPersonalChestPurple(Raid.TOA, FANG, "Me"));
+
+		final RaidRecord record = tracker.getRecord(Raid.TOA);
+		assertEquals(3, record.getDrops().size());
+		assertEquals(1, record.countMine());
+		assertEquals(2, record.countOthers(FANG.getItemId()));
+	}
+
+	@Test
+	public void changesAreReportedForSaving()
+	{
+		completeRaids(Raid.COX, 1, 1);
+		tracker.onPurple(Raid.COX, TBOW, "A", false);
+		tracker.onPurple(Raid.COX, TBOW, "A", false);
+		assertEquals(Arrays.asList(Raid.COX, Raid.COX), changes);
+
+		tracker.reset(Raid.COX);
+		assertEquals(Raid.COX, changes.get(changes.size() - 1));
+	}
+
+	@Test
+	public void loadingAnotherAccountForgetsTheRaidInProgress()
+	{
+		completeRaids(Raid.COX, 1, 1);
+		tracker.load(new EnumMap<>(Raid.class));
+		assertFalse(tracker.getRecord(Raid.COX).isTracking());
+		assertEquals(RaidTracker.Result.IGNORED, tracker.onPersonalChestPurple(Raid.COX, TBOW, "Me"));
+	}
+
+	@Test
+	public void carriedOverStreaksKeepCounting()
+	{
+		final RaidRecord imported = new RaidRecord();
+		imported.setCompletions(38);
+		imported.setPersonalStreak(38);
+		imported.setTeamStreak(38);
+		imported.setImported(true);
+		final Map<Raid, RaidRecord> loaded = new EnumMap<>(Raid.class);
+		loaded.put(Raid.TOB, imported);
+		tracker.load(loaded);
+
+		tracker.onCompletion(Raid.TOB, 900);
+		final RaidRecord record = tracker.getRecord(Raid.TOB);
+		assertEquals(Integer.valueOf(900), record.getStartKc());
+		assertEquals(39, record.getPersonalStreak());
+		assertEquals(39, record.getCompletions());
+		assertEquals(39, record.getLongestPersonalStreak());
 	}
 
 	private void completeRaids(Raid raid, int firstKc, int count)

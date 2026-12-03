@@ -1,6 +1,7 @@
 package com.dryrate.tracking;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
@@ -96,6 +97,56 @@ public class ChatParserTest
 		assertNull(ChatParser.parsePurple("Special loot: Alice - Coins", false));
 		assertNull(ChatParser.parsePurple("Special loot: Alice - Rondache shard", false));
 		assertNull(ChatParser.parsePurple("Special loot:", true));
+	}
+
+	@Test
+	public void completionFormatting()
+	{
+		assertCompletion("Your completed Chambers of Xeric count is:5", Raid.COX, 5);
+		assertCompletion("Your completed Tombs of Amascut count is: 12,345", Raid.TOA, 12345);
+		assertCompletion("<col=ef20ff>Your completed Theatre of Blood count is: 9.</col>", Raid.TOB, 9);
+		assertNull(ChatParser.parseCompletion("Your completed Theatre of Blood count is: lots."));
+		assertNull(ChatParser.parseCompletion("Your completed Theatre of Blood count is: 99999999999."));
+		assertNull(ChatParser.parseCompletion("Bob: Your completed Theatre of Blood count is: 9."));
+	}
+
+	@Test
+	public void receiverNamesAreCleaned()
+	{
+		final ChatParser.PurpleBroadcast iron = ChatParser.parsePurple("<img=2>Iron\u00a0Man found something special: Twisted bow!", false);
+		assertNotNull(iron);
+		assertEquals("Iron Man", iron.getReceiver());
+		assertEquals(Raid.COX, iron.getUnique().getRaid());
+
+		final ChatParser.PurpleBroadcast hyphen = ChatParser.parsePurple("Mr-Bob - Dexterous prayer scroll", true);
+		assertNotNull(hyphen);
+		assertEquals("Mr-Bob", hyphen.getReceiver());
+	}
+
+	@Test
+	public void ignoresClanBroadcastsFromOtherRaids()
+	{
+		// Clanmates' drops are broadcast in clan chat even when you weren't in their raid
+		assertNull(ChatParser.parsePurple("Clanmate received special loot from a raid: Twisted bow.", false));
+		assertNull(ChatParser.parsePurple("Clanmate received a drop: Scythe of vitur (uncharged)", false));
+		assertNull(ChatParser.parsePurple("Clanmate received special loot from a raid: Twisted bow.", true));
+	}
+
+	@Test
+	public void specialLootHeaderIsExact()
+	{
+		assertTrue(ChatParser.isSpecialLootHeader("Special loot:"));
+		assertTrue(ChatParser.isSpecialLootHeader("  SPECIAL LOOT:  "));
+		assertFalse(ChatParser.isSpecialLootHeader("Special loot: Alice - Rondache"));
+		assertFalse(ChatParser.isSpecialLootHeader("Special loot"));
+	}
+
+	@Test
+	public void coxLinesNeedARealPurple()
+	{
+		assertNull(ChatParser.parsePurple("Someone - Olmlet", true));
+		assertNull(ChatParser.parsePurple("Someone - Twisted ancestral colour kit", true));
+		assertNull(ChatParser.parsePurple(" - Twisted bow", true));
 	}
 
 	private static void assertCompletion(String message, Raid raid, int kc)

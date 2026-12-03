@@ -3,7 +3,7 @@ package com.dryrate.data;
 import com.dryrate.DryRateConfig;
 import com.dryrate.Raid;
 import com.google.gson.Gson;
-import com.google.gson.JsonSyntaxException;
+import com.google.gson.JsonParseException;
 import com.google.gson.reflect.TypeToken;
 import java.lang.reflect.Type;
 import java.util.EnumMap;
@@ -16,17 +16,24 @@ import net.runelite.client.config.ConfigManager;
 
 /**
  * Saves records against the logged in RuneScape profile, so each account keeps its own streaks.
+ * <p>
+ * The key names and the JSON field names of {@link RaidRecord} and {@link PurpleDrop} are how saved data is found
+ * again after an update. Renaming any of them loses every user's data, which is what DryRateStoreTest guards against.
  */
 @Slf4j
 @Singleton
 public class DryRateStore
 {
-	private static final String KEY_PREFIX = "record_";
+	static final String KEY_PREFIX = "record_";
+	/**
+	 * Unreadable saves are copied here before anything can overwrite them: backup_TOB_1764700000000.
+	 */
+	static final String BACKUP_PREFIX = "backup_";
 	/**
 	 * Where version 2 kept its data: one entry for every account.
 	 */
-	private static final String LEGACY_KEY = "data";
-	private static final String LEGACY_IMPORTED_KEY = "legacyImported";
+	static final String LEGACY_KEY = "data";
+	static final String LEGACY_IMPORTED_KEY = "legacyImported";
 	private static final Type LEGACY_TYPE = new TypeToken<Map<String, LegacyImport.LegacyData>>()
 	{
 	}.getType();
@@ -39,6 +46,11 @@ public class DryRateStore
 	{
 		this.configManager = configManager;
 		this.gson = gson;
+	}
+
+	static String key(Raid raid)
+	{
+		return KEY_PREFIX + raid.name();
 	}
 
 	/**
@@ -54,26 +66,49 @@ public class DryRateStore
 		final Map<Raid, RaidRecord> records = new EnumMap<>(Raid.class);
 		for (Raid raid : Raid.values())
 		{
-			final String json = configManager.getRSProfileConfiguration(DryRateConfig.GROUP, KEY_PREFIX + raid.name());
+			final String json = configManager.getRSProfileConfiguration(DryRateConfig.GROUP, key(raid));
 			if (json == null || json.isEmpty())
 			{
 				continue;
 			}
 
-			try
+			final RaidRecord record = decode(json);
+			if (record != null)
 			{
-				final RaidRecord record = gson.fromJson(json, RaidRecord.class);
-				if (record != null)
-				{
-					records.put(raid, record);
-				}
+				records.put(raid, record);
 			}
-			catch (JsonSyntaxException e)
+			else
 			{
-				log.warn("Discarding unreadable dry rate data for {}", raid, e);
+				// The next save would overwrite this, so keep a copy that can be recovered by hand or by a later fix
+				final String backupKey = BACKUP_PREFIX + raid.name() + "_" + System.currentTimeMillis();
+				configManager.setRSProfileConfiguration(DryRateConfig.GROUP, backupKey, json);
+				log.warn("Unreadable dry rate data for {} was backed up to {}", raid, backupKey);
 			}
 		}
 		return records;
+	}
+
+	/**
+	 * @return the record, or null if the JSON can't be read
+	 */
+	@Nullable
+	RaidRecord decode(String json)
+	{
+		try
+		{
+			return gson.fromJson(json, RaidRecord.class);
+		}
+		catch (JsonParseException | IllegalStateException e)
+		{
+			log.debug("Unable to read dry rate record", e);
+			return null;
+		}
+	}
+
+	String encode(RaidRecord record)
+	{
+		record.setFormatVersion(RaidRecord.FORMAT_VERSION);
+		return gson.toJson(record);
 	}
 
 	/**
@@ -98,7 +133,7 @@ public class DryRateStore
 		{
 			return gson.fromJson(json, LEGACY_TYPE);
 		}
-		catch (JsonSyntaxException e)
+		catch (JsonParseException | IllegalStateException e)
 		{
 			log.warn("Unable to read version 2 dry rate data", e);
 			return null;
@@ -116,6 +151,6 @@ public class DryRateStore
 		{
 			return;
 		}
-		configManager.setRSProfileConfiguration(DryRateConfig.GROUP, KEY_PREFIX + raid.name(), gson.toJson(record));
+		configManager.setRSProfileConfiguration(DryRateConfig.GROUP, key(raid), encode(record));
 	}
 }

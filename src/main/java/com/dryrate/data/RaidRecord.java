@@ -11,6 +11,13 @@ import lombok.Data;
 public class RaidRecord
 {
 	/**
+	 * Version of the saved format. Bump it, and convert older saves when loading, whenever a stored field is renamed,
+	 * removed or changes type. Saves made before this field existed are version 1.
+	 */
+	public static final int FORMAT_VERSION = 1;
+
+	private int formatVersion = FORMAT_VERSION;
+	/**
 	 * Completion count of the first raid tracked, or null when nothing has been tracked yet.
 	 */
 	private Integer startKc;
