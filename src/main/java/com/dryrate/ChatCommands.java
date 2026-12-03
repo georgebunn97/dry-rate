@@ -58,21 +58,24 @@ final class ChatCommands
 			.append(ChatColorType.NORMAL)
 			.append(" dry streak - ");
 
-		if (!record.isTracking())
+		if (!record.hasStreaks())
 		{
 			return builder.append("no completions tracked yet").build();
 		}
 
-		return builder.append("personal: ")
+		builder.append("personal: ")
 			.append(ChatColorType.HIGHLIGHT)
 			.append(String.valueOf(record.getPersonalStreak()))
 			.append(ChatColorType.NORMAL)
 			.append(", team: ")
 			.append(ChatColorType.HIGHLIGHT)
 			.append(String.valueOf(record.getTeamStreak()))
-			.append(ChatColorType.NORMAL)
-			.append(" (tracking since KC " + record.getStartKc() + ")")
-			.build();
+			.append(ChatColorType.NORMAL);
+		if (record.isTracking())
+		{
+			builder.append(" (tracking since KC " + record.getStartKc() + ")");
+		}
+		return builder.build();
 	}
 
 	/**
@@ -102,7 +105,7 @@ final class ChatCommands
 			builder.append(ChatColorType.NORMAL)
 				.append(entry.getKey().getShortName() + ": ")
 				.append(ChatColorType.HIGHLIGHT)
-				.append(record.isTracking()
+				.append(record.hasStreaks()
 					? record.getPersonalStreak() + "/" + record.getTeamStreak()
 					: "none yet");
 		}

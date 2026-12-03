@@ -1,6 +1,7 @@
 package com.dryrate;
 
 import com.dryrate.data.DryRateStore;
+import com.dryrate.data.LegacyImport;
 import com.dryrate.data.PurpleDrop;
 import com.dryrate.data.RaidRecord;
 import com.dryrate.tracking.ChatParser;
@@ -401,8 +402,46 @@ public class DryRatePlugin extends Plugin
 			return;
 		}
 		pendingSummaries.clear();
-		tracker.load(store.hasProfile() ? store.load() : new EnumMap<>(Raid.class));
+		if (!store.hasProfile())
+		{
+			tracker.load(new EnumMap<>(Raid.class));
+			refreshPanel();
+			return;
+		}
+
+		final Map<Raid, RaidRecord> records = store.load();
+		importLegacy(records);
+		tracker.load(records);
 		refreshPanel();
+	}
+
+	/**
+	 * Carries streaks from version 2 into the first account logged in after updating. Version 2 kept one set of
+	 * streaks for every account, so there is no way to tell which account they belonged to.
+	 */
+	private void importLegacy(Map<Raid, RaidRecord> records)
+	{
+		final Map<String, LegacyImport.LegacyData> legacy = store.loadLegacy();
+		if (legacy == null)
+		{
+			return;
+		}
+
+		final Set<Raid> changed = LegacyImport.apply(legacy, records);
+		for (Raid raid : changed)
+		{
+			store.save(raid, records.get(raid));
+		}
+		store.markLegacyImported();
+
+		if (!changed.isEmpty())
+		{
+			log.info("Imported dry streaks from version 2 for {}", changed);
+			send(new ChatMessageBuilder()
+				.append(ChatColorType.NORMAL)
+				.append("Dry Rate Tracker: your dry streaks from the previous version have been carried over to this account.")
+				.build());
+		}
 	}
 
 	private void onRecordChanged(Raid raid)

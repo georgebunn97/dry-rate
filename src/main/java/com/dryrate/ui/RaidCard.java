@@ -171,7 +171,16 @@ class RaidCard extends JPanel
 		{
 			subtitle.setText("Tracking since KC " + format(record.getStartKc()));
 			subtitle.setToolTipText("First tracked " + DATE.format(Instant.ofEpochMilli(record.getTrackingSince()))
-				+ " - " + format(record.getCompletions()) + " completions tracked");
+				+ " - " + format(record.getCompletions()) + " completions tracked"
+				+ (record.isImported() ? ", including streaks carried over from the previous version" : ""));
+			personalTile.setValue(format(record.getPersonalStreak()));
+			teamTile.setValue(format(record.getTeamStreak()));
+		}
+		else if (record.hasStreaks())
+		{
+			subtitle.setText("Carried over, KC set next raid");
+			subtitle.setToolTipText("Streaks carried over from the previous version of the plugin. The starting KC is"
+				+ " recorded on your next completion");
 			personalTile.setValue(format(record.getPersonalStreak()));
 			teamTile.setValue(format(record.getTeamStreak()));
 		}
@@ -357,7 +366,7 @@ class RaidCard extends JPanel
 		final List<PurpleDrop> drops = record.getDrops();
 		if (drops.isEmpty())
 		{
-			addLeft(list, Theme.small(record.isTracking() ? "None yet. Stay strong." : "Nothing tracked yet."));
+			addLeft(list, Theme.small(record.hasStreaks() ? "None yet. Stay strong." : "Nothing tracked yet."));
 			return list;
 		}
 

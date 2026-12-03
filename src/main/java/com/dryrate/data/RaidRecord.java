@@ -28,10 +28,22 @@ public class RaidRecord
 	private int longestPersonalStreak;
 	private int longestTeamStreak;
 	private List<PurpleDrop> drops = new ArrayList<>();
+	/**
+	 * Whether streaks from version 2 of the plugin were carried into this record.
+	 */
+	private boolean imported;
 
 	public boolean isTracking()
 	{
 		return startKc != null;
+	}
+
+	/**
+	 * Whether there are streaks to show, either from tracked completions or carried over from version 2.
+	 */
+	public boolean hasStreaks()
+	{
+		return isTracking() || completions > 0;
 	}
 
 	public List<PurpleDrop> getDrops()

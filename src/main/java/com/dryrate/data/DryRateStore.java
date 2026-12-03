@@ -4,8 +4,11 @@ import com.dryrate.DryRateConfig;
 import com.dryrate.Raid;
 import com.google.gson.Gson;
 import com.google.gson.JsonSyntaxException;
+import com.google.gson.reflect.TypeToken;
+import java.lang.reflect.Type;
 import java.util.EnumMap;
 import java.util.Map;
+import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import lombok.extern.slf4j.Slf4j;
@@ -19,6 +22,14 @@ import net.runelite.client.config.ConfigManager;
 public class DryRateStore
 {
 	private static final String KEY_PREFIX = "record_";
+	/**
+	 * Where version 2 kept its data: one entry for every account.
+	 */
+	private static final String LEGACY_KEY = "data";
+	private static final String LEGACY_IMPORTED_KEY = "legacyImported";
+	private static final Type LEGACY_TYPE = new TypeToken<Map<String, LegacyImport.LegacyData>>()
+	{
+	}.getType();
 
 	private final ConfigManager configManager;
 	private final Gson gson;
@@ -63,6 +74,40 @@ public class DryRateStore
 			}
 		}
 		return records;
+	}
+
+	/**
+	 * Version 2's data, or null if there is none or it has already been imported. It is left in place so it can be
+	 * recovered if needed.
+	 */
+	@Nullable
+	public Map<String, LegacyImport.LegacyData> loadLegacy()
+	{
+		if (Boolean.parseBoolean(configManager.getConfiguration(DryRateConfig.GROUP, LEGACY_IMPORTED_KEY)))
+		{
+			return null;
+		}
+
+		final String json = configManager.getConfiguration(DryRateConfig.GROUP, LEGACY_KEY);
+		if (json == null || json.isEmpty())
+		{
+			return null;
+		}
+
+		try
+		{
+			return gson.fromJson(json, LEGACY_TYPE);
+		}
+		catch (JsonSyntaxException e)
+		{
+			log.warn("Unable to read version 2 dry rate data", e);
+			return null;
+		}
+	}
+
+	public void markLegacyImported()
+	{
+		configManager.setConfiguration(DryRateConfig.GROUP, LEGACY_IMPORTED_KEY, true);
 	}
 
 	public void save(Raid raid, RaidRecord record)
