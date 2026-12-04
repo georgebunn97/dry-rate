@@ -69,7 +69,8 @@ public class RaidTracker
 	private static final class Window
 	{
 		final Instant openedAt;
-		final int kc;
+		@Nullable
+		final Integer kc;
 		@Nullable
 		final Integer personalPoints;
 		final List<PurpleDrop> drops = new ArrayList<>();
@@ -124,12 +125,18 @@ public class RaidTracker
 	}
 
 	/**
+	 * @param kc             the raid's completion count, or null if the game didn't say; the next count after the
+	 *                       last known one is used instead
 	 * @param personalPoints the local player's points from this raid, or null for raids without points
 	 */
-	public void onCompletion(Raid raid, int kc, @Nullable Integer personalPoints)
+	public void onCompletion(Raid raid, @Nullable Integer kc, @Nullable Integer personalPoints)
 	{
 		final Instant now = clock.instant();
 		final RaidRecord record = getRecord(raid);
+		if (kc == null && record.getLastKc() != null)
+		{
+			kc = record.getLastKc() + 1;
+		}
 
 		if (personalPoints != null)
 		{
@@ -143,12 +150,18 @@ public class RaidTracker
 			record.setLongestPersonalPointsDry(Math.max(record.getLongestPersonalPointsDry(), record.getPersonalPointsDry()));
 		}
 
-		if (!record.isTracking())
+		if (!record.isTracking() && kc != null)
 		{
 			record.setStartKc(kc);
+		}
+		if (record.getTrackingSince() == 0)
+		{
 			record.setTrackingSince(now.toEpochMilli());
 		}
-		record.setLastKc(kc);
+		if (kc != null)
+		{
+			record.setLastKc(kc);
+		}
 		record.setCompletions(record.getCompletions() + 1);
 		record.setPersonalStreak(record.getPersonalStreak() + 1);
 		record.setTeamStreak(record.getTeamStreak() + 1);
@@ -198,6 +211,15 @@ public class RaidTracker
 	public Result onTeamPurpleSeen(Raid raid)
 	{
 		return handle(new Signal(clock.instant(), raid, null, null, false), true);
+	}
+
+	/**
+	 * The local player received a purple, but we don't know which one yet (e.g. The Fractured Archive's vault shows
+	 * the unique chest is theirs). The item is filled in when the reward chest or a broadcast names it.
+	 */
+	public Result onPersonalPurpleSeen(Raid raid, @Nullable String localName)
+	{
+		return handle(new Signal(clock.instant(), raid, null, localName, true), true);
 	}
 
 	// ------------------------------------------------------------------ internals
@@ -256,7 +278,7 @@ public class RaidTracker
 	{
 		if (a.item == null || b.item == null)
 		{
-			return a.item == b.item;
+			return a.item == b.item && a.mine == b.mine;
 		}
 		return a.item.getItemId() == b.item.getItemId() && sameReceiver(a.mine, a.receiver, b.mine, b.receiver);
 	}
@@ -277,6 +299,21 @@ public class RaidTracker
 
 		if (signal.item == null)
 		{
+			if (signal.mine)
+			{
+				// Ours, item not known yet; a purple already recorded in our name covers it
+				if (window.personalPurple)
+				{
+					return Result.DUPLICATE;
+				}
+				final PurpleDrop placeholder = newDrop(window, PurpleDrop.UNKNOWN_ITEM, signal.receiver, true);
+				markTeamPurple(window, record, placeholder);
+				markPersonalPurple(window, record, placeholder);
+				record.getDrops().add(placeholder);
+				window.drops.add(placeholder);
+				return Result.APPLIED;
+			}
+
 			// Only tells us the team got something; any purple already recorded covers it
 			if (window.teamPurple)
 			{
@@ -302,12 +339,15 @@ public class RaidTracker
 			}
 		}
 
-		// Upgrade a "team got something" placeholder now we know what it was
+		// Upgrade a placeholder now we know what it was. One known to be ours only takes our own purple; one that
+		// only says the team got something takes anyone's
 		PurpleDrop drop = null;
+		boolean upgradedOwnPlaceholder = false;
 		for (PurpleDrop existing : window.drops)
 		{
-			if (!existing.isKnownItem())
+			if (!existing.isKnownItem() && (!existing.isMine() || signal.mine))
 			{
+				upgradedOwnPlaceholder = existing.isMine();
 				drop = existing;
 				drop.setItemId(signal.item.getItemId());
 				drop.setReceiver(signal.receiver);
@@ -325,31 +365,37 @@ public class RaidTracker
 
 		markTeamPurple(window, record, drop);
 
-		if (signal.mine)
+		// A placeholder that was already ours has had its streaks settled
+		if (signal.mine && !upgradedOwnPlaceholder)
 		{
-			if (!window.personalPurple)
-			{
-				window.personalPurple = true;
-				drop.setPersonalDryBefore(Math.max(0, record.getPersonalStreak() - 1));
-				record.setPersonalStreak(0);
-				if (record.isTrackingPoints() && window.personalPoints != null)
-				{
-					// Like the raid count, the points of the raid the purple came from aren't counted as dry
-					drop.setPersonalPointsDryBefore(Math.max(0, record.getPersonalPointsDry() - Math.max(0, window.personalPoints)));
-				}
-				record.setPersonalPointsDry(0);
-			}
-			else
-			{
-				drop.setPersonalDryBefore(0);
-				if (drop.getPersonalPointsDryBefore() == null && record.isTrackingPoints() && window.personalPoints != null)
-				{
-					drop.setPersonalPointsDryBefore(0L);
-				}
-			}
+			markPersonalPurple(window, record, drop);
 		}
 
 		return Result.APPLIED;
+	}
+
+	private void markPersonalPurple(Window window, RaidRecord record, PurpleDrop drop)
+	{
+		if (!window.personalPurple)
+		{
+			window.personalPurple = true;
+			drop.setPersonalDryBefore(Math.max(0, record.getPersonalStreak() - 1));
+			record.setPersonalStreak(0);
+			if (record.isTrackingPoints() && window.personalPoints != null)
+			{
+				// Like the raid count, the points of the raid the purple came from aren't counted as dry
+				drop.setPersonalPointsDryBefore(Math.max(0, record.getPersonalPointsDry() - Math.max(0, window.personalPoints)));
+			}
+			record.setPersonalPointsDry(0);
+		}
+		else
+		{
+			drop.setPersonalDryBefore(0);
+			if (drop.getPersonalPointsDryBefore() == null && record.isTrackingPoints() && window.personalPoints != null)
+			{
+				drop.setPersonalPointsDryBefore(0L);
+			}
+		}
 	}
 
 	private void markTeamPurple(Window window, RaidRecord record, PurpleDrop drop)
@@ -369,7 +415,7 @@ public class RaidTracker
 		drop.setItemId(itemId);
 		drop.setReceiver(receiver);
 		drop.setMine(mine);
-		drop.setKc(window.kc);
+		drop.setKc(window.kc == null ? 0 : window.kc);
 		drop.setTimestamp(clock.millis());
 		return drop;
 	}

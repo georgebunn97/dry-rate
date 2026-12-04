@@ -6,7 +6,9 @@ import com.dryrate.data.PurpleDrop;
 import com.dryrate.data.RaidRecord;
 import com.dryrate.tracking.ChatParser;
 import com.dryrate.tracking.RaidTracker;
+import com.dryrate.tracking.TobLootRoom;
 import com.dryrate.ui.DryRatePanel;
+import com.google.common.collect.ImmutableSet;
 import com.google.gson.Gson;
 import com.google.inject.Provides;
 import java.awt.image.BufferedImage;
@@ -16,6 +18,7 @@ import java.util.EnumSet;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.IntSupplier;
 import javax.annotation.Nullable;
 import javax.inject.Inject;
 import javax.swing.SwingUtilities;
@@ -24,18 +27,22 @@ import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.GameState;
 import net.runelite.api.Item;
-import net.runelite.api.NPC;
-import net.runelite.api.NPCComposition;
 import net.runelite.api.ItemContainer;
 import net.runelite.api.MessageNode;
+import net.runelite.api.ObjectComposition;
 import net.runelite.api.Player;
+import net.runelite.api.coords.WorldPoint;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameTick;
 import net.runelite.api.events.ItemContainerChanged;
-import net.runelite.api.events.NpcChanged;
+import net.runelite.api.events.GameObjectSpawned;
+import net.runelite.api.events.GroundObjectSpawned;
 import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.NpcID;
+import net.runelite.api.gameval.ObjectID;
+import net.runelite.api.gameval.VarClientID;
+import net.runelite.api.gameval.VarbitID;
 import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
@@ -71,6 +78,41 @@ public class DryRatePlugin extends Plugin
 	 * How many ticks after a "Special loot:" header its "Player - Item" lines are accepted.
 	 */
 	private static final int SPECIAL_LOOT_LINE_TICKS = 2;
+	/**
+	 * The Fractured Archive's loot room lights its braziers partway through the room: one flame for a standard loot room,
+	 * another when the team got a purple. Whose purple it is ({@code TFA_VAULT_OWN_CHEST}) is set a couple of ticks later, so the
+	 * raid is settled this many ticks after the flames appear.
+	 */
+	static final int TFA_RESOLVE_TICKS = 3;
+	private static final int TFA_FLAME_STANDARD = ObjectID.TFA_BRAZIER_GUTHIXLOOT01_FIRE01;
+	private static final int TFA_FLAME_PURPLE = ObjectID.TFA_BRAZIER_GUTHIXLOOT01_FIRE02;
+	private static final int TFA_PARTY_SIZE = 8;
+	private static final int TFA_LOOT_REGION = 16474;
+	/**
+	 * Tombs of Amascut's final room, holding the sarcophagus and everyone's reward chests.
+	 */
+	private static final int TOA_TOMB_REGION = 14672;
+	/**
+	 * Tombs of Amascut's Nexus, puzzle and boss rooms. Being in one means a raid is under way, so the next Tomb belongs
+	 * to it.
+	 */
+	private static final Set<Integer> TOA_RAID_REGIONS = ImmutableSet.of(
+		14160, 15698, 15700, 14162, 14164, 15186, 15188, 14674, 14676, 15184, 15696);
+	/**
+	 * The Tomb's reward chests. If any of them shows a key, you have a standard chest, so a purple isn't yours.
+	 */
+	private static final int[] TOA_VAULT_CHESTS = {
+		VarbitID.TOA_VAULT_CHEST_0, VarbitID.TOA_VAULT_CHEST_1, VarbitID.TOA_VAULT_CHEST_2, VarbitID.TOA_VAULT_CHEST_3,
+		VarbitID.TOA_VAULT_CHEST_4, VarbitID.TOA_VAULT_CHEST_5, VarbitID.TOA_VAULT_CHEST_6, VarbitID.TOA_VAULT_CHEST_7};
+	private static final int TOA_CHEST_KEY = 2;
+	private static final int TOB_PARTY_SIZE = 5;
+	/**
+	 * {@code TOB_CLIENT_PARTYSTATUS} at or below this means the player isn't inside the Theatre.
+	 */
+	private static final int TOB_OUTSIDE = 1;
+	private static final String TOB_ENTRY_MODE_WIPE = "You have failed. The vampyres take pity on you and allow you to try again.";
+	private static final Set<Integer> VERZIK_ENTRY_MODE = ImmutableSet.of(
+		NpcID.VERZIK_INITIAL_STORY, NpcID.VERZIK_PHASE1_STORY, NpcID.VERZIK_PHASE2_STORY, NpcID.VERZIK_PHASE3_STORY);
 	private static final Set<ChatMessageType> RAID_MESSAGE_TYPES = EnumSet.of(
 		ChatMessageType.GAMEMESSAGE,
 		ChatMessageType.SPAM,
@@ -111,6 +153,33 @@ public class DryRatePlugin extends Plugin
 	 */
 	private final Map<Raid, Integer> pendingSummaries = new EnumMap<>(Raid.class);
 	private int specialLootHeaderTick = -1;
+	/**
+	 * Region the local player is standing in; replaceable so tests don't need a real scene.
+	 */
+	IntSupplier currentRegion = this::currentRegion;
+
+	/**
+	 * Whether a Tombs of Amascut raid is under way and its Tomb hasn't been settled yet.
+	 */
+	private boolean toaRaidInProgress;
+	/**
+	 * The count from the Tombs of Amascut completion message, if one was seen. Only used to label the raid.
+	 */
+	private Integer toaKc;
+
+	private final TobLootRoom tobLootRoom = new TobLootRoom();
+	/**
+	 * The count from the Theatre of Blood completion message, if one was seen. Only used to label the raid.
+	 */
+	private Integer tobKc;
+
+	/**
+	 * The count from this raid's completion message, if one was seen. Only used to label the raid.
+	 */
+	private Integer tfaKc;
+	private boolean tfaFlamesSeen;
+	private boolean tfaTeamPurple;
+	private int tfaResolveTick = -1;
 
 	@Provides
 	DryRateConfig provideConfig(ConfigManager configManager)
@@ -160,6 +229,8 @@ public class DryRatePlugin extends Plugin
 
 		clientToolbar.removeNavigation(navButton);
 		pendingSummaries.clear();
+		clearTfaRaid();
+		tobLootRoom.reset();
 		navButton = null;
 		panel = null;
 		tracker = null;
@@ -191,6 +262,12 @@ public class DryRatePlugin extends Plugin
 
 		final String message = event.getMessage();
 
+		if (type == ChatMessageType.GAMEMESSAGE && message.contains(TOB_ENTRY_MODE_WIPE))
+		{
+			tobLootRoom.reset();
+			return;
+		}
+
 		// Completion counts only ever come from the game itself, never a clan broadcast
 		if (type == ChatMessageType.GAMEMESSAGE || type == ChatMessageType.SPAM)
 		{
@@ -200,6 +277,22 @@ public class DryRatePlugin extends Plugin
 				if (isTracked(completion.getRaid()))
 				{
 					final Raid raid = completion.getRaid();
+					if (raid == Raid.TFA)
+					{
+						// Counted in the loot room; the message only labels the raid with its count
+						tfaKc = completion.getKc();
+						return;
+					}
+					if (raid == Raid.TOB)
+					{
+						tobKc = completion.getKc();
+						return;
+					}
+					if (raid == Raid.TOA)
+					{
+						toaKc = completion.getKc();
+						return;
+					}
 					tracker.onCompletion(raid, completion.getKc(), personalPoints(raid));
 					pendingSummaries.put(completion.getRaid(), client.getTickCount() + SUMMARY_DELAY_TICKS);
 				}
@@ -228,6 +321,13 @@ public class DryRatePlugin extends Plugin
 		}
 
 		final boolean mine = isLocalPlayer(purple.getReceiver());
+		if (!mine && ((raid == Raid.TFA && !isInTfaParty(purple.getReceiver()))
+			|| (raid == Raid.TOB && !tobLootRoom.isRaider(Text.standardize(purple.getReceiver())))
+			|| (raid == Raid.TOA && (type != ChatMessageType.GAMEMESSAGE || !isInToa()))))
+		{
+			// Someone else's raid, e.g. a clan broadcast
+			return;
+		}
 		final RaidTracker.Result result = tracker.onPurple(raid, purple.getUnique().getItem(), purple.getReceiver(), mine);
 		log.debug("Purple broadcast {} -> {} ({})", purple.getUnique().getItem().getName(), purple.getReceiver(), result);
 		announcePurple(raid, result);
@@ -255,20 +355,61 @@ public class DryRatePlugin extends Plugin
 	}
 
 	@Subscribe
-	public void onNpcSpawned(NpcSpawned event)
+	public void onGameObjectSpawned(GameObjectSpawned event)
 	{
-		checkTfaUniqueChest(event.getNpc());
+		final int id = event.getGameObject().getId();
+		if (!TobLootRoom.CHEST_OBJECTS.contains(id) || !isTracked(Raid.TOB)
+			|| localPlayerName() == null || !tobLootRoom.isRaider(Text.standardize(localPlayerName())))
+		{
+			return;
+		}
+
+		// The chest's current form says whose chest it is and whether it's purple
+		final ObjectComposition chest = client.getObjectDefinition(id);
+		final ObjectComposition form = chest == null ? null : chest.getImpostor();
+		final TobLootRoom.Outcome outcome = tobLootRoom.onChest(form != null && form.getId() > 0 ? form.getId() : id);
+		if (outcome != null)
+		{
+			settleTobRaid(outcome);
+		}
 	}
 
 	@Subscribe
-	public void onNpcChanged(NpcChanged event)
+	public void onNpcSpawned(NpcSpawned event)
 	{
-		checkTfaUniqueChest(event.getNpc());
+		if (VERZIK_ENTRY_MODE.contains(event.getNpc().getId()))
+		{
+			tobLootRoom.setEntryMode(true);
+		}
+	}
+
+	@Subscribe
+	public void onGroundObjectSpawned(GroundObjectSpawned event)
+	{
+		final int id = event.getGroundObject().getId();
+		if ((id != TFA_FLAME_STANDARD && id != TFA_FLAME_PURPLE) || tfaFlamesSeen || !isTracked(Raid.TFA)
+			|| currentRegion.getAsInt() != TFA_LOOT_REGION)
+		{
+			return;
+		}
+
+		// Several braziers light at once; the first decides
+		tfaFlamesSeen = true;
+		tfaTeamPurple = id == TFA_FLAME_PURPLE;
+		tfaResolveTick = client.getTickCount() + TFA_RESOLVE_TICKS;
 	}
 
 	@Subscribe
 	public void onGameTick(GameTick event)
 	{
+		trackTfaRaid();
+		trackTobParty();
+		trackToaRaid();
+		if (tfaResolveTick >= 0 && client.getTickCount() >= tfaResolveTick)
+		{
+			resolveTfaRaid();
+		}
+
 		if (pendingSummaries.isEmpty())
 		{
 			return;
@@ -356,28 +497,176 @@ public class DryRatePlugin extends Plugin
 	}
 
 	/**
-	 * The Fractured Archive's unique chest only appears when the team rolled a purple. The chest is an NPC that may
-	 * be transformed, so both its base and transformed ids are checked.
+	 * Each visit to the loot room is settled once, by the first flame that lights. Leaving the room ends the visit,
+	 * dropping a result that hasn't been settled yet.
 	 */
-	private void checkTfaUniqueChest(NPC npc)
+	private void trackTfaRaid()
 	{
-		if (!isTracked(Raid.TFA))
+		if (currentRegion.getAsInt() != TFA_LOOT_REGION && (tfaFlamesSeen || tfaResolveTick >= 0))
+		{
+			tfaFlamesSeen = false;
+			tfaTeamPurple = false;
+			tfaResolveTick = -1;
+		}
+	}
+
+	private int currentRegion()
+	{
+		final Player local = client.getLocalPlayer();
+		if (local == null)
+		{
+			return -1;
+		}
+		return WorldPoint.fromLocalInstance(client, local.getLocalLocation()).getRegionID();
+	}
+
+	/**
+	 * Counts the raid now its loot room has shown whether the team got a purple, and whose it is. The vault gives
+	 * everyone a standard chest except whoever owns the purple, so an unset {@code TFA_VAULT_OWN_CHEST} means it's yours.
+	 */
+	private void resolveTfaRaid()
+	{
+		final Integer kc = tfaKc;
+		final boolean teamPurple = tfaTeamPurple;
+		// Stays set until the player leaves, so the rest of this visit isn't counted again
+		tfaResolveTick = -1;
+		tfaKc = null;
+
+		if (client.getVarbitValue(VarbitID.TFA_CLIENT_SPECTATE_MODE) >= 2)
+		{
+			// Watching someone else's raid
+			return;
+		}
+		final boolean personalPurple = teamPurple && client.getVarbitValue(VarbitID.TFA_VAULT_OWN_CHEST) == 0;
+
+		log.debug("TFA KC {} settled: team purple {}, yours {}", kc, teamPurple, personalPurple);
+		settle(Raid.TFA, kc, teamPurple, personalPurple);
+	}
+
+	private void clearTfaRaid()
+	{
+		tfaKc = null;
+		tfaFlamesSeen = false;
+		tfaTeamPurple = false;
+		tfaResolveTick = -1;
+	}
+
+	/**
+	 * Keeps the Theatre of Blood party up to date while inside, and forgets the raid once the party leaves.
+	 */
+	private void trackTobParty()
+	{
+		if (client.getVarbitValue(VarbitID.TOB_CLIENT_PARTYSTATUS) <= TOB_OUTSIDE)
+		{
+			if (tobLootRoom.getPartySize() > 0 || tobKc != null)
+			{
+				tobLootRoom.reset();
+				tobKc = null;
+			}
+			return;
+		}
+
+		for (int i = 0; i < TOB_PARTY_SIZE; i++)
+		{
+			final String name = client.getVarcStrValue(VarClientID.TOB_CLIENT_NAME0 + i);
+			// A slot's orb is 0 when nobody is in it
+			if (name != null && !name.isEmpty() && client.getVarbitValue(VarbitID.TOB_CLIENT_P0 + i) != 0)
+			{
+				tobLootRoom.addRaider(Text.standardize(name));
+			}
+		}
+	}
+
+	/**
+	 * Settles a Tombs of Amascut raid when the player reaches the Tomb. The sarcophagus is purple when its value is odd,
+	 * and the purple is yours unless one of the reward chests shows a key, which means you have a standard chest.
+	 * Each raid is settled once; a new one starts when the player is back in the raid's other rooms.
+	 */
+	private void trackToaRaid()
+	{
+		final int region = currentRegion.getAsInt();
+		if (TOA_RAID_REGIONS.contains(region))
+		{
+			toaRaidInProgress = true;
+			return;
+		}
+		if (region != TOA_TOMB_REGION || !toaRaidInProgress || !isTracked(Raid.TOA))
 		{
 			return;
 		}
 
-		final NPCComposition transformed = npc.getTransformedComposition();
-		if (isTfaUniqueChest(npc.getId()) || (transformed != null && isTfaUniqueChest(transformed.getId())))
+		toaRaidInProgress = false;
+		final Integer kc = toaKc;
+		toaKc = null;
+
+		final boolean teamPurple = client.getVarbitValue(VarbitID.TOA_VAULT_SARCOPHAGUS) % 2 != 0;
+		boolean yourPurple = teamPurple;
+		for (int chest : TOA_VAULT_CHESTS)
 		{
-			final RaidTracker.Result result = tracker.onTeamPurpleSeen(Raid.TFA);
-			log.debug("TFA unique chest seen ({})", result);
-			announcePurple(Raid.TFA, result);
+			if (client.getVarbitValue(chest) == TOA_CHEST_KEY)
+			{
+				yourPurple = false;
+				break;
+			}
+		}
+
+		log.debug("ToA KC {} settled: team purple {}, yours {}", kc, teamPurple, yourPurple);
+		settle(Raid.TOA, kc, teamPurple, yourPurple);
+	}
+
+	private boolean isInToa()
+	{
+		final int region = currentRegion.getAsInt();
+		return region == TOA_TOMB_REGION || TOA_RAID_REGIONS.contains(region);
+	}
+
+	/**
+	 * Counts a raid whose loot room has shown its result, and posts the one chat message for it.
+	 */
+	private void settle(Raid raid, @Nullable Integer kc, boolean teamPurple, boolean yourPurple)
+	{
+		tracker.onCompletion(raid, kc, null);
+		if (yourPurple)
+		{
+			tracker.onPersonalPurpleSeen(raid, localPlayerName());
+		}
+		else if (teamPurple)
+		{
+			tracker.onTeamPurpleSeen(raid);
+		}
+
+		if (teamPurple)
+		{
+			// Describes the purple even if a broadcast already named it before the loot room settled
+			announcePurple(raid, RaidTracker.Result.APPLIED);
+		}
+		else
+		{
+			sendCompletionSummary(raid);
 		}
 	}
 
-	private static boolean isTfaUniqueChest(int id)
+	private void settleTobRaid(TobLootRoom.Outcome outcome)
 	{
-		return id == NpcID.TFA_UNIQUE_CHEST_VAULT_CLOSED || id == NpcID.TFA_UNIQUE_CHEST_VAULT_OPEN;
+		final Integer kc = tobKc;
+		tobKc = null;
+
+		log.debug("ToB KC {} settled: {}", kc, outcome);
+		settle(Raid.TOB, kc, outcome.isTeamPurple(), outcome.isYourPurple());
+	}
+
+	private boolean isInTfaParty(String name)
+	{
+		final String wanted = Text.sanitize(name);
+		for (int i = 0; i < TFA_PARTY_SIZE; i++)
+		{
+			final String member = client.getVarcStrValue(VarClientID.TFA_CLIENT_NAME0 + i);
+			if (member != null && Text.sanitize(member).equalsIgnoreCase(wanted))
+			{
+				return true;
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -387,7 +676,13 @@ public class DryRatePlugin extends Plugin
 	@Nullable
 	private Integer personalPoints(Raid raid)
 	{
-		return raid.tracksPoints() ? client.getVarpValue(VarPlayerID.RAIDS_PLAYERSCORE) : null;
+		if (!raid.tracksPoints())
+		{
+			return null;
+		}
+		// Nobody finishes a raid on 0 points, so 0 means the value wasn't available rather than a real score
+		final int points = client.getVarpValue(VarPlayerID.RAIDS_PLAYERSCORE);
+		return points > 0 ? points : null;
 	}
 
 	private boolean isTracked(Raid raid)
@@ -414,6 +709,11 @@ public class DryRatePlugin extends Plugin
 			return;
 		}
 		pendingSummaries.clear();
+		clearTfaRaid();
+		tobLootRoom.reset();
+		tobKc = null;
+		toaRaidInProgress = false;
+		toaKc = null;
 		if (!store.hasProfile())
 		{
 			tracker.load(new EnumMap<>(Raid.class));

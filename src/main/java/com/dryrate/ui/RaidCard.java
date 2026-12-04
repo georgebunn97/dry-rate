@@ -187,9 +187,9 @@ class RaidCard extends JPanel
 		}
 		else if (record.hasStreaks())
 		{
-			subtitle.setText("Carried over, KC set next raid");
-			subtitle.setToolTipText("Streaks carried over from the previous version of the plugin. The starting KC is"
-				+ " recorded on your next completion");
+			subtitle.setText(record.isImported() ? "Carried over, KC set next raid" : "Tracking, KC not seen yet");
+			subtitle.setToolTipText((record.isImported() ? "Streaks carried over from the previous version of the plugin. "
+				: "") + "The starting KC is recorded once a completion message shows it");
 			personalTile.setValue(format(record.getPersonalStreak()));
 			teamTile.setValue(format(record.getTeamStreak()));
 		}
@@ -454,7 +454,7 @@ class RaidCard extends JPanel
 		meta.setOpaque(false);
 		meta.add(shrinkable(Theme.label(who, FontManager.getRunescapeSmallFont(), drop.isMine() ? Theme.PERSONAL : Theme.TEXT_MUTED)), BorderLayout.CENTER);
 		final Long pointsDry = drop.isMine() ? drop.getPersonalPointsDryBefore() : null;
-		meta.add(Theme.small("KC " + format(drop.getKc()) + " \u00B7 " + format(dry) + " dry"
+		meta.add(Theme.small("KC " + (drop.getKc() > 0 ? format(drop.getKc()) : "?") + " \u00B7 " + format(dry) + " dry"
 			+ (pointsDry != null ? " \u00B7 " + Format.compact(pointsDry) : "")), BorderLayout.EAST);
 		text.add(meta);
 		row.add(text, BorderLayout.CENTER);

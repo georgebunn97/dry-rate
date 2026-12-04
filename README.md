@@ -27,21 +27,29 @@ A RuneLite plugin that tracks how long you've gone without a purple in every Old
 
 ## How it works
 
-Detection uses the game's own messages and loot interfaces, the same signals RuneLite's loot tracker and other raid
-plugins use:
+Each raid is counted from the signal that settles its result, so your streak never updates before you know whether
+there was a purple:
+
+| Raid | Counted when | Purple for the team | Purple in your name |
+| --- | --- | --- | --- |
+| Chambers of Xeric | The completion message (`Your completed ... count is: N`) | A `<player> - <item>` line under *Special loot* | The same line naming you |
+| Theatre of Blood | A chest has been seen for every raider in the loot room | Any raider's chest showing purple | Your chest showing purple |
+| Tombs of Amascut | You reach the Tomb | The sarcophagus showing purple | No reward chest showing a key |
+| The Fractured Archive | The loot room's braziers light | The purple brazier flame | No standard vault chest for you |
+
+Other signals fill in the details:
 
 | Signal | Used for |
 | --- | --- |
-| `Your completed <raid> count is: N` | Counting a completion and its KC |
+| `Your completed <raid> count is: N` | Labelling ToB, ToA and TFA raids with their KC (if it isn't seen, the next KC is assumed) |
+| Your reward chest's contents | Naming your purple |
+| `<player> found something special: <item>` and *Special loot* lines | Naming teammates' purples, only for players in your party |
 | Your CoX points (the same value RuneLite's Raids plugin shows) | Personal points dry for Chambers of Xeric |
-| `<player> found something special: <item>` | ToB / ToA purples, for you and teammates |
-| `<player> - <item>` under *Special loot* | CoX purples, for you and teammates |
-| Your reward chest's contents | Confirms purples in your name (all raids) |
-| The Fractured Archive's unique chest appearing | Team purple when no broadcast names the item |
 
-Each completion opens a short window, and purples seen inside it belong to that raid. A purple seen just before the
-completion message is held until that message arrives, so the order the game prints messages in doesn't matter.
-The same purple is never counted twice, even when the chat broadcast and the reward chest both report it.
+Each raid is counted once. Theatre of Blood resets when the party leaves the Theatre, Tombs of Amascut when you're back
+in the raid's other rooms, and The Fractured Archive on each visit to its loot room. Entry Mode Theatre of Blood and
+spectators in The Fractured Archive aren't counted. The same purple is never counted twice, even when a broadcast and
+the reward chest both report it.
 
 ## Settings
 

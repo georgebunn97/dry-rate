@@ -85,7 +85,7 @@ public class RaidTrackerTest
 	}
 
 	@Test
-	public void purpleBeforeCompletionMessageIsAppliedToThatRaid()
+	public void purpleSeenBeforeTheRaidIsSettledIsAppliedToIt()
 	{
 		completeRaids(Raid.TOA, 50, 2);
 		clock.advance(Duration.ofMinutes(20));
@@ -120,7 +120,7 @@ public class RaidTrackerTest
 	}
 
 	@Test
-	public void tfaUniqueChestPlaceholderIsUpgradedWhenItemIsKnown()
+	public void teamPurplePlaceholderIsUpgradedWhenItemIsKnown()
 	{
 		completeRaids(Raid.TFA, 10, 4);
 		assertEquals(RaidTracker.Result.APPLIED, tracker.onTeamPurpleSeen(Raid.TFA));
@@ -371,6 +371,68 @@ public class RaidTrackerTest
 		tracker.onPurple(Raid.TOB, SCYTHE, "Me", true);
 		assertFalse(tracker.getRecord(Raid.TOB).isTrackingPoints());
 		assertEquals(null, tracker.getRecord(Raid.TOB).getDrops().get(0).getPersonalPointsDryBefore());
+	}
+
+	@Test
+	public void ownPurpleKnownBeforeItsItem()
+	{
+		completeRaids(Raid.TFA, 1, 5);
+		assertEquals(RaidTracker.Result.APPLIED, tracker.onPersonalPurpleSeen(Raid.TFA, "Me"));
+		assertEquals(RaidTracker.Result.DUPLICATE, tracker.onPersonalPurpleSeen(Raid.TFA, "Me"));
+
+		RaidRecord tfa = tracker.getRecord(Raid.TFA);
+		assertEquals(0, tfa.getPersonalStreak());
+		assertEquals(0, tfa.getTeamStreak());
+		assertEquals(4, tfa.getDrops().get(0).getPersonalDryBefore());
+
+		// A teammate's purple in the same raid is logged separately, not as ours
+		assertEquals(RaidTracker.Result.APPLIED, tracker.onPurple(Raid.TFA, RONDACHE, "Teammate", false));
+		assertEquals(2, tracker.getRecord(Raid.TFA).getDrops().size());
+		assertFalse(tracker.getRecord(Raid.TFA).getDrops().get(0).isKnownItem());
+
+		// Our item fills in the placeholder and keeps its streaks
+		final UniqueItem tome = Raid.TFA.uniqueById(net.runelite.api.gameval.ItemID.ZORYAS_TOME_UNCHARGED);
+		assertEquals(RaidTracker.Result.APPLIED, tracker.onPersonalChestPurple(Raid.TFA, tome, "Me"));
+		tfa = tracker.getRecord(Raid.TFA);
+		assertEquals(2, tfa.getDrops().size());
+		assertEquals(tome.getItemId(), tfa.getDrops().get(0).getItemId());
+		assertTrue(tfa.getDrops().get(0).isMine());
+		assertEquals(4, tfa.getDrops().get(0).getPersonalDryBefore());
+		assertEquals(RaidTracker.Result.DUPLICATE, tracker.onPersonalChestPurple(Raid.TFA, tome, "Me"));
+	}
+
+	@Test
+	public void ownPurpleAlreadyNamedIsNotCountedAgain()
+	{
+		completeRaids(Raid.TFA, 1, 3);
+		tracker.onPurple(Raid.TFA, RONDACHE, "Me", true);
+		assertEquals(RaidTracker.Result.DUPLICATE, tracker.onPersonalPurpleSeen(Raid.TFA, "Me"));
+		assertEquals(1, tracker.getRecord(Raid.TFA).getDrops().size());
+		assertEquals(2, tracker.getRecord(Raid.TFA).getDrops().get(0).getPersonalDryBefore());
+	}
+
+	@Test
+	public void completionWithoutACountUsesTheNextOne()
+	{
+		tracker.onCompletion(Raid.TOB, null, null);
+		RaidRecord tob = tracker.getRecord(Raid.TOB);
+		assertEquals(1, tob.getCompletions());
+		assertEquals(null, tob.getStartKc());
+		assertFalse(tob.isTracking());
+		assertTrue(tob.hasStreaks());
+
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.TOB, 70, null);
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.TOB, null, null);
+		tob = tracker.getRecord(Raid.TOB);
+		assertEquals(Integer.valueOf(70), tob.getStartKc());
+		assertEquals(Integer.valueOf(71), tob.getLastKc());
+		assertEquals(3, tob.getPersonalStreak());
+
+		// A purple in a raid without a known count is still logged
+		tracker.onPersonalPurpleSeen(Raid.TOB, "Me");
+		assertEquals(71, tracker.getRecord(Raid.TOB).getDrops().get(0).getKc());
 	}
 
 	private void completeRaids(Raid raid, int firstKc, int count)
