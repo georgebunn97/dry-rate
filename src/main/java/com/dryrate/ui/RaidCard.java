@@ -1,5 +1,6 @@
 package com.dryrate.ui;
 
+import com.dryrate.Format;
 import com.dryrate.Raid;
 import com.dryrate.UniqueItem;
 import com.dryrate.data.PurpleDrop;
@@ -56,6 +57,7 @@ class RaidCard extends JPanel
 	private final JLabel chevron = new JLabel(ARROW_RIGHT);
 	private final StatTile personalTile = new StatTile("Personal", Theme.PERSONAL);
 	private final StatTile teamTile = new StatTile("Team", Theme.PURPLE);
+	private final StatTile pointsTile = new StatTile("Personal points", Theme.PERSONAL);
 	private final JPanel details = new JPanel();
 	private final Consumer<Raid> onReset;
 
@@ -161,6 +163,13 @@ class RaidCard extends JPanel
 		c.fill = GridBagConstraints.HORIZONTAL;
 		c.insets = new Insets(8, 0, 0, 0);
 		header.add(tiles, c);
+
+		if (raid.tracksPoints())
+		{
+			c.gridy = 3;
+			c.insets = new Insets(6, 0, 0, 0);
+			header.add(pointsTile, c);
+		}
 	}
 
 	void setRecord(RaidRecord record, boolean expanded)
@@ -190,6 +199,21 @@ class RaidCard extends JPanel
 			subtitle.setToolTipText(null);
 			personalTile.setValue("-");
 			teamTile.setValue("-");
+		}
+
+		if (raid.tracksPoints())
+		{
+			if (record.isTrackingPoints())
+			{
+				pointsTile.setValue(Format.number(record.getPersonalPointsDry()));
+				pointsTile.setToolTipText("Your points since a purple in your name, tracked since KC "
+					+ format(record.getPointsSinceKc()));
+			}
+			else
+			{
+				pointsTile.setValue("-");
+				pointsTile.setToolTipText("Your points are tracked from your next " + raid.getShortName() + " completion");
+			}
 		}
 
 		setExpanded(expanded);
@@ -237,6 +261,11 @@ class RaidCard extends JPanel
 			format((int) record.countMine()), Theme.PERSONAL, format(record.getDrops().size()), Theme.PURPLE);
 		addTableRow(table, c, null, "Longest dry", Theme.TEXT_MUTED,
 			format(record.getLongestPersonalStreak()), Theme.PERSONAL, format(record.getLongestTeamStreak()), Theme.PURPLE);
+		if (raid.tracksPoints() && record.isTrackingPoints())
+		{
+			addWideRow(table, c, "Points earned", record.getTotalPersonalPoints());
+			addWideRow(table, c, "Longest points dry", record.getLongestPersonalPointsDry());
+		}
 		return table;
 	}
 
@@ -332,7 +361,30 @@ class RaidCard extends JPanel
 		c.gridx = 2;
 		table.add(column(Theme.label(col1 == null ? "" : col1, FontManager.getRunescapeSmallFont(), col1Colour)), c);
 		c.gridx = 3;
-		table.add(column(Theme.label(col2, FontManager.getRunescapeSmallFont(), col2Colour)), c);
+		table.add(column(Theme.label(col2 == null ? "" : col2, FontManager.getRunescapeSmallFont(), col2Colour)), c);
+	}
+
+	/**
+	 * A row whose value spans both number columns, for points that are too long for one.
+	 */
+	private static void addWideRow(JPanel table, GridBagConstraints c, String name, long points)
+	{
+		c.gridy++;
+		c.insets = new Insets(1, 0, 1, 0);
+		c.gridx = 0;
+		c.gridwidth = 2;
+		c.weightx = 1;
+		final JLabel nameLabel = shrinkable(Theme.label(name, FontManager.getRunescapeSmallFont(), Theme.TEXT_MUTED));
+		nameLabel.setToolTipText(name);
+		table.add(nameLabel, c);
+
+		c.gridx = 2;
+		c.weightx = 0;
+		final JLabel value = Theme.label(Format.compact(points), FontManager.getRunescapeSmallFont(), Theme.PERSONAL);
+		value.setHorizontalAlignment(SwingConstants.RIGHT);
+		value.setToolTipText(Format.number(points) + " points");
+		table.add(value, c);
+		c.gridwidth = 1;
 	}
 
 	/**
@@ -401,12 +453,15 @@ class RaidCard extends JPanel
 		final JPanel meta = new JPanel(new BorderLayout(4, 0));
 		meta.setOpaque(false);
 		meta.add(shrinkable(Theme.label(who, FontManager.getRunescapeSmallFont(), drop.isMine() ? Theme.PERSONAL : Theme.TEXT_MUTED)), BorderLayout.CENTER);
-		meta.add(Theme.small("KC " + format(drop.getKc()) + " \u00B7 " + format(dry) + " dry"), BorderLayout.EAST);
+		final Long pointsDry = drop.isMine() ? drop.getPersonalPointsDryBefore() : null;
+		meta.add(Theme.small("KC " + format(drop.getKc()) + " \u00B7 " + format(dry) + " dry"
+			+ (pointsDry != null ? " \u00B7 " + Format.compact(pointsDry) : "")), BorderLayout.EAST);
 		text.add(meta);
 		row.add(text, BorderLayout.CENTER);
 
 		row.setToolTipText(itemName + " - " + who + " - " + DATE.format(Instant.ofEpochMilli(drop.getTimestamp()))
-			+ (drop.isMine() ? " - " + dry + " raids dry for you" : " - " + dry + " raids dry for the team"));
+			+ (drop.isMine() ? " - " + dry + " raids dry for you" : " - " + dry + " raids dry for the team")
+			+ (pointsDry != null ? " (" + Format.number(pointsDry) + " points)" : ""));
 		return row;
 	}
 

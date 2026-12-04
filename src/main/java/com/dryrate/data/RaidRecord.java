@@ -39,6 +39,25 @@ public class RaidRecord
 	 * Whether streaks from version 2 of the plugin were carried into this record.
 	 */
 	private boolean imported;
+	/**
+	 * Completion count of the first raid whose points were tracked, or null if points have never been tracked
+	 * (raids without points, or records from before points tracking was added).
+	 */
+	private Integer pointsSinceKc;
+	/**
+	 * Personal points earned since a purple in your name.
+	 */
+	private long personalPointsDry;
+	private long longestPersonalPointsDry;
+	/**
+	 * All personal points earned in tracked completions.
+	 */
+	private long totalPersonalPoints;
+
+	public boolean isTrackingPoints()
+	{
+		return pointsSinceKc != null;
+	}
 
 	public boolean isTracking()
 	{

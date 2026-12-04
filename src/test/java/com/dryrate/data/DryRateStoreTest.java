@@ -78,6 +78,10 @@ public class DryRateStoreTest
 		assertEquals(25, record.getLongestPersonalStreak());
 		assertEquals(11, record.getLongestTeamStreak());
 		assertFalse(record.isImported());
+		// Saves from before points tracking load with no points tracked
+		assertFalse(record.isTrackingPoints());
+		assertEquals(0, record.getPersonalPointsDry());
+		assertNull(record.getDrops().get(0).getPersonalPointsDryBefore());
 
 		assertEquals(2, record.getDrops().size());
 		final PurpleDrop rapier = record.getDrops().get(0);
@@ -98,12 +102,17 @@ public class DryRateStoreTest
 	{
 		final RaidRecord record = store.decode(SAVED_BY_3_0);
 		record.setImported(true);
+
+		record.setPointsSinceKc(420);
+		record.getDrops().get(0).setPersonalPointsDryBefore(123_456L);
 		final JsonObject json = new JsonParser().parse(store.encode(record)).getAsJsonObject();
 
+		// Fields can be added (append them here); existing ones must never be renamed or removed
 		assertEquals(set("formatVersion", "startKc", "trackingSince", "lastKc", "completions", "personalStreak",
-			"teamStreak", "longestPersonalStreak", "longestTeamStreak", "drops", "imported"), json.keySet());
-		assertEquals(set("itemId", "receiver", "mine", "kc", "teamDryBefore", "personalDryBefore", "timestamp"),
-			json.getAsJsonArray("drops").get(0).getAsJsonObject().keySet());
+			"teamStreak", "longestPersonalStreak", "longestTeamStreak", "drops", "imported",
+			"pointsSinceKc", "personalPointsDry", "longestPersonalPointsDry", "totalPersonalPoints"), json.keySet());
+		assertEquals(set("itemId", "receiver", "mine", "kc", "teamDryBefore", "personalDryBefore", "timestamp",
+			"personalPointsDryBefore"), json.getAsJsonArray("drops").get(0).getAsJsonObject().keySet());
 		assertEquals(RaidRecord.FORMAT_VERSION, json.get("formatVersion").getAsInt());
 	}
 

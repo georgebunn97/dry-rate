@@ -70,6 +70,8 @@ public class RaidTracker
 	{
 		final Instant openedAt;
 		final int kc;
+		@Nullable
+		final Integer personalPoints;
 		final List<PurpleDrop> drops = new ArrayList<>();
 		boolean teamPurple;
 		boolean personalPurple;
@@ -118,8 +120,28 @@ public class RaidTracker
 
 	public void onCompletion(Raid raid, int kc)
 	{
+		onCompletion(raid, kc, null);
+	}
+
+	/**
+	 * @param personalPoints the local player's points from this raid, or null for raids without points
+	 */
+	public void onCompletion(Raid raid, int kc, @Nullable Integer personalPoints)
+	{
 		final Instant now = clock.instant();
 		final RaidRecord record = getRecord(raid);
+
+		if (personalPoints != null)
+		{
+			final long points = Math.max(0, personalPoints);
+			if (!record.isTrackingPoints())
+			{
+				record.setPointsSinceKc(kc);
+			}
+			record.setPersonalPointsDry(record.getPersonalPointsDry() + points);
+			record.setTotalPersonalPoints(record.getTotalPersonalPoints() + points);
+			record.setLongestPersonalPointsDry(Math.max(record.getLongestPersonalPointsDry(), record.getPersonalPointsDry()));
+		}
 
 		if (!record.isTracking())
 		{
@@ -133,7 +155,7 @@ public class RaidTracker
 		record.setLongestPersonalStreak(Math.max(record.getLongestPersonalStreak(), record.getPersonalStreak()));
 		record.setLongestTeamStreak(Math.max(record.getLongestTeamStreak(), record.getTeamStreak()));
 
-		windows.put(raid, new Window(now, kc));
+		windows.put(raid, new Window(now, kc, personalPoints));
 
 		pending.removeIf(s -> isExpired(s.at, now));
 		final Iterator<Signal> it = pending.iterator();
@@ -310,10 +332,20 @@ public class RaidTracker
 				window.personalPurple = true;
 				drop.setPersonalDryBefore(Math.max(0, record.getPersonalStreak() - 1));
 				record.setPersonalStreak(0);
+				if (record.isTrackingPoints() && window.personalPoints != null)
+				{
+					// Like the raid count, the points of the raid the purple came from aren't counted as dry
+					drop.setPersonalPointsDryBefore(Math.max(0, record.getPersonalPointsDry() - Math.max(0, window.personalPoints)));
+				}
+				record.setPersonalPointsDry(0);
 			}
 			else
 			{
 				drop.setPersonalDryBefore(0);
+				if (drop.getPersonalPointsDryBefore() == null && record.isTrackingPoints() && window.personalPoints != null)
+				{
+					drop.setPersonalPointsDryBefore(0L);
+				}
 			}
 		}
 

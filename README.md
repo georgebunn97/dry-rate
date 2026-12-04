@@ -11,6 +11,9 @@ A RuneLite plugin that tracks how long you've gone without a purple in every Old
 
 - **Personal dry streak**: completions since a purple in your name.
 - **Team dry streak**: completions since anyone in your team got a purple.
+- **Chambers of Xeric points dry**: your personal points since your last purple, alongside the raid count. Points
+  decide your purple chance in CoX, so for big scaled raids this is the fairer measure. Shown in the panel, the
+  end-of-raid message, purple messages and `!drycox`. Points are counted from the first CoX completion after updating.
 - **Tracking start KC**: each raid shows the completion count it started tracking from.
 - **Purple log**: click a raid in the side panel to expand it. You'll see every purple from that raid with its icon,
   how many you've had in your name and how many you've seen go to others, plus your most recent purples with the KC
@@ -30,6 +33,7 @@ plugins use:
 | Signal | Used for |
 | --- | --- |
 | `Your completed <raid> count is: N` | Counting a completion and its KC |
+| Your CoX points (the same value RuneLite's Raids plugin shows) | Personal points dry for Chambers of Xeric |
 | `<player> found something special: <item>` | ToB / ToA purples, for you and teammates |
 | `<player> - <item>` under *Special loot* | CoX purples, for you and teammates |
 | Your reward chest's contents | Confirms purples in your name (all raids) |

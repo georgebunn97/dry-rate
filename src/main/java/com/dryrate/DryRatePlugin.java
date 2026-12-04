@@ -36,6 +36,7 @@ import net.runelite.api.events.NpcChanged;
 import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.NpcID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatColorType;
 import net.runelite.client.chat.ChatCommandManager;
@@ -198,7 +199,8 @@ public class DryRatePlugin extends Plugin
 			{
 				if (isTracked(completion.getRaid()))
 				{
-					tracker.onCompletion(completion.getRaid(), completion.getKc());
+					final Raid raid = completion.getRaid();
+					tracker.onCompletion(raid, completion.getKc(), personalPoints(raid));
 					pendingSummaries.put(completion.getRaid(), client.getTickCount() + SUMMARY_DELAY_TICKS);
 				}
 				return;
@@ -378,6 +380,16 @@ public class DryRatePlugin extends Plugin
 		return id == NpcID.TFA_UNIQUE_CHEST_VAULT_CLOSED || id == NpcID.TFA_UNIQUE_CHEST_VAULT_OPEN;
 	}
 
+	/**
+	 * The local player's points for the raid just completed. Chambers of Xeric keeps them in a varp until you leave
+	 * the raid, which is how RuneLite's Raids plugin reads them too.
+	 */
+	@Nullable
+	private Integer personalPoints(Raid raid)
+	{
+		return raid.tracksPoints() ? client.getVarpValue(VarPlayerID.RAIDS_PLAYERSCORE) : null;
+	}
+
 	private boolean isTracked(Raid raid)
 	{
 		switch (raid)
@@ -525,8 +537,16 @@ public class DryRatePlugin extends Plugin
 			.append(" dry streak - personal: ")
 			.append(ChatColorType.HIGHLIGHT)
 			.append(String.valueOf(record.getPersonalStreak()))
-			.append(ChatColorType.NORMAL)
-			.append(", team: ")
+			.append(ChatColorType.NORMAL);
+		if (record.isTrackingPoints())
+		{
+			builder.append(" (")
+				.append(ChatColorType.HIGHLIGHT)
+				.append(Format.number(record.getPersonalPointsDry()))
+				.append(ChatColorType.NORMAL)
+				.append(" points)");
+		}
+		builder.append(", team: ")
 			.append(ChatColorType.HIGHLIGHT)
 			.append(String.valueOf(record.getTeamStreak()));
 		send(builder.build());
@@ -574,7 +594,16 @@ public class DryRatePlugin extends Plugin
 				.append(ChatColorType.HIGHLIGHT)
 				.append(String.valueOf(drop.getPersonalDryBefore()))
 				.append(ChatColorType.NORMAL)
-				.append(" dry!");
+				.append(" dry");
+			if (drop.getPersonalPointsDryBefore() != null)
+			{
+				builder.append(" (")
+					.append(ChatColorType.HIGHLIGHT)
+					.append(Format.number(drop.getPersonalPointsDryBefore()))
+					.append(ChatColorType.NORMAL)
+					.append(" points)");
+			}
+			builder.append("!");
 		}
 		else
 		{

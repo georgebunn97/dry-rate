@@ -42,6 +42,11 @@ public class PurpleDrop
 	 * Epoch millis.
 	 */
 	private long timestamp;
+	/**
+	 * Personal points earned in raids without a purple before this one, or null when points weren't tracked
+	 * (other raids, teammates' purples, or drops from before points tracking was added).
+	 */
+	private Long personalPointsDryBefore;
 
 	public boolean isKnownItem()
 	{

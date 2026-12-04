@@ -31,6 +31,20 @@ public class ChatCommandsTest
 	}
 
 	@Test
+	public void singleRaidWithPoints()
+	{
+		final RaidRecord cox = record(100, 12, 3);
+		cox.setPointsSinceKc(105);
+		cox.setPersonalPointsDry(345_678);
+		assertEquals("CoX dry streak - personal: 12, team: 3, personal points: 345,678 (tracking since KC 100, points since KC 105)",
+			Text.removeTags(ChatCommands.single(Raid.COX, cox)));
+
+		cox.setPointsSinceKc(100);
+		assertEquals("CoX dry streak - personal: 12, team: 3, personal points: 345,678 (tracking since KC 100)",
+			Text.removeTags(ChatCommands.single(Raid.COX, cox)));
+	}
+
+	@Test
 	public void allRaids()
 	{
 		final Map<Raid, RaidRecord> records = new EnumMap<>(Raid.class);

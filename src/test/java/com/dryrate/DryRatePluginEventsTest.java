@@ -30,6 +30,7 @@ import net.runelite.api.events.NpcSpawned;
 import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.ItemID;
 import net.runelite.api.gameval.NpcID;
+import net.runelite.api.gameval.VarPlayerID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.chat.ChatCommandManager;
 import net.runelite.client.chat.ChatMessageManager;
@@ -449,7 +450,73 @@ public class DryRatePluginEventsTest
 		assertNull(saved(Raid.TOB));
 	}
 
+	// ------------------------------------------------------------------ CoX points
+
+	@Test
+	public void coxPointsAreReadFromTheGameAndSummarised() throws Exception
+	{
+		start();
+		coxCompletion(200, 31_250);
+		coxCompletion(201, 28_900);
+
+		final RaidRecord cox = saved(Raid.COX);
+		assertEquals(Integer.valueOf(200), cox.getPointsSinceKc());
+		assertEquals(60_150, cox.getPersonalPointsDry());
+
+		advanceTicks(4);
+		assertEquals("CoX dry streak - personal: 2 (60,150 points), team: 2", chat.get(chat.size() - 1));
+	}
+
+	@Test
+	public void coxPurpleShowsPointsDry() throws Exception
+	{
+		start();
+		coxCompletion(200, 40_000);
+		coxCompletion(201, 35_000);
+		message(ChatMessageType.FRIENDSCHATNOTIFICATION, "", "Special loot:");
+		message(ChatMessageType.FRIENDSCHATNOTIFICATION, "", ME + " - Twisted bow");
+
+		final RaidRecord cox = saved(Raid.COX);
+		assertEquals(0, cox.getPersonalPointsDry());
+		assertEquals(Long.valueOf(40_000), cox.getDrops().get(0).getPersonalPointsDryBefore());
+		assertEquals("CoX purple: Twisted bow in your name after 1 dry (40,000 points)!", chat.get(chat.size() - 1));
+	}
+
+	@Test
+	public void dryCoxCommandIncludesPoints() throws Exception
+	{
+		start();
+		coxCompletion(500, 52_345);
+
+		final MessageNode own = mock(MessageNode.class);
+		dryCommand.accept(new ChatMessage(own, ChatMessageType.PUBLICCHAT, ME, "!drycox", null, 0), "!drycox");
+		final ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+		verify(own).setRuneLiteFormatMessage(text.capture());
+		assertEquals("CoX dry streak - personal: 1, team: 1, personal points: 52,345 (tracking since KC 500)",
+			Text.removeTags(text.getValue()));
+	}
+
+	@Test
+	public void otherRaidsDontReadCoxPoints() throws Exception
+	{
+		when(client.getVarpValue(VarPlayerID.RAIDS_PLAYERSCORE)).thenReturn(99_999);
+		start();
+		game("Your completed Theatre of Blood count is: 10.");
+		assertFalse(saved(Raid.TOB).isTrackingPoints());
+		advanceTicks(4);
+		assertEquals("ToB dry streak - personal: 1, team: 1", chat.get(chat.size() - 1));
+	}
+
 	// ------------------------------------------------------------------ helpers
+
+	private void coxCompletion(int kc, int personalPoints)
+	{
+		when(client.getVarpValue(VarPlayerID.RAIDS_PLAYERSCORE)).thenReturn(personalPoints);
+		game("Your completed Chambers of Xeric count is: " + kc + ".");
+		// Raids are at least several minutes apart, so each completion is its own raid
+		tick.addAndGet(1000);
+		plugin.onGameTick(new GameTick());
+	}
 
 	private void game(String message)
 	{

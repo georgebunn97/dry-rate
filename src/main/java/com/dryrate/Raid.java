@@ -88,6 +88,14 @@ public enum Raid
 		this.uniques = uniques;
 	}
 
+	/**
+	 * Whether the raid awards points that weight your purple chance, so points dry is worth tracking.
+	 */
+	public boolean tracksPoints()
+	{
+		return this == COX;
+	}
+
 	@Nullable
 	public UniqueItem uniqueById(int itemId)
 	{

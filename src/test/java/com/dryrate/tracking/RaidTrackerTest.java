@@ -290,6 +290,89 @@ public class RaidTrackerTest
 		assertEquals(39, record.getLongestPersonalStreak());
 	}
 
+	@Test
+	public void personalPointsBuildUpAndResetOnYourPurple()
+	{
+		tracker.onCompletion(Raid.COX, 100, 30_000);
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.COX, 101, 45_500);
+
+		RaidRecord cox = tracker.getRecord(Raid.COX);
+		assertEquals(Integer.valueOf(100), cox.getPointsSinceKc());
+		assertEquals(75_500, cox.getPersonalPointsDry());
+		assertEquals(75_500, cox.getTotalPersonalPoints());
+
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.COX, 102, 40_000);
+		tracker.onPurple(Raid.COX, TBOW, "Me", true);
+
+		cox = tracker.getRecord(Raid.COX);
+		assertEquals(0, cox.getPersonalPointsDry());
+		assertEquals(115_500, cox.getTotalPersonalPoints());
+		assertEquals(115_500, cox.getLongestPersonalPointsDry());
+		// The raid the purple came from isn't counted as dry, like the raid count
+		assertEquals(Long.valueOf(75_500), cox.getDrops().get(0).getPersonalPointsDryBefore());
+
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.COX, 103, 20_000);
+		assertEquals(20_000, tracker.getRecord(Raid.COX).getPersonalPointsDry());
+		assertEquals(115_500, tracker.getRecord(Raid.COX).getLongestPersonalPointsDry());
+	}
+
+	@Test
+	public void teammatePurplesDontResetYourPoints()
+	{
+		tracker.onCompletion(Raid.COX, 1, 50_000);
+		tracker.onPurple(Raid.COX, KODAI, "Teammate", false);
+
+		final RaidRecord cox = tracker.getRecord(Raid.COX);
+		assertEquals(50_000, cox.getPersonalPointsDry());
+		assertEquals(null, cox.getDrops().get(0).getPersonalPointsDryBefore());
+	}
+
+	@Test
+	public void purpleSeenBeforeTheCompletionStillGetsPoints()
+	{
+		tracker.onCompletion(Raid.COX, 1, 60_000);
+		clock.advance(Duration.ofMinutes(20));
+		assertEquals(RaidTracker.Result.PENDING, tracker.onPurple(Raid.COX, KODAI, "Me", true));
+		tracker.onCompletion(Raid.COX, 2, 35_000);
+
+		final RaidRecord cox = tracker.getRecord(Raid.COX);
+		assertEquals(0, cox.getPersonalPointsDry());
+		assertEquals(Long.valueOf(60_000), cox.getDrops().get(0).getPersonalPointsDryBefore());
+	}
+
+	@Test
+	public void pointsStartFromTheFirstCompletionWithPoints()
+	{
+		// An existing record from before points were tracked
+		tracker.onCompletion(Raid.COX, 10);
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.COX, 11);
+		assertFalse(tracker.getRecord(Raid.COX).isTrackingPoints());
+
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onPurple(Raid.COX, TBOW, "Me", true);
+		clock.advance(Duration.ofMinutes(20));
+		tracker.onCompletion(Raid.COX, 12, 25_000);
+
+		final RaidRecord cox = tracker.getRecord(Raid.COX);
+		assertEquals(Integer.valueOf(10), cox.getStartKc());
+		assertEquals(Integer.valueOf(12), cox.getPointsSinceKc());
+		assertEquals(25_000, cox.getPersonalPointsDry());
+		assertEquals(3, cox.getPersonalStreak());
+	}
+
+	@Test
+	public void raidsWithoutPointsNeverTrackThem()
+	{
+		completeRaids(Raid.TOB, 1, 3);
+		tracker.onPurple(Raid.TOB, SCYTHE, "Me", true);
+		assertFalse(tracker.getRecord(Raid.TOB).isTrackingPoints());
+		assertEquals(null, tracker.getRecord(Raid.TOB).getDrops().get(0).getPersonalPointsDryBefore());
+	}
+
 	private void completeRaids(Raid raid, int firstKc, int count)
 	{
 		for (int i = 0; i < count; i++)

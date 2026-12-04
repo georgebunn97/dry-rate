@@ -71,9 +71,21 @@ final class ChatCommands
 			.append(ChatColorType.HIGHLIGHT)
 			.append(String.valueOf(record.getTeamStreak()))
 			.append(ChatColorType.NORMAL);
+		if (record.isTrackingPoints())
+		{
+			builder.append(", personal points: ")
+				.append(ChatColorType.HIGHLIGHT)
+				.append(Format.number(record.getPersonalPointsDry()))
+				.append(ChatColorType.NORMAL);
+		}
 		if (record.isTracking())
 		{
-			builder.append(" (tracking since KC " + record.getStartKc() + ")");
+			builder.append(" (tracking since KC " + record.getStartKc());
+			if (record.isTrackingPoints() && !record.getPointsSinceKc().equals(record.getStartKc()))
+			{
+				builder.append(", points since KC " + record.getPointsSinceKc());
+			}
+			builder.append(")");
 		}
 		return builder.build();
 	}
