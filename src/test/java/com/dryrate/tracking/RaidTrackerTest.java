@@ -2,8 +2,11 @@ package com.dryrate.tracking;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import com.dryrate.Raid;
+import com.dryrate.RaidMode;
+import com.dryrate.data.ModeKc;
 import com.dryrate.UniqueItem;
 import com.dryrate.data.PurpleDrop;
 import com.dryrate.data.RaidRecord;
@@ -52,6 +55,109 @@ public class RaidTrackerTest
 		assertEquals(3, record.getPersonalStreak());
 		assertEquals(3, record.getTeamStreak());
 		assertEquals(3, record.getLongestPersonalStreak());
+	}
+
+	@Test
+	public void eachModeKeepsItsOwnCounts()
+	{
+		tracker.onCompletion(Raid.TOB, 26, RaidMode.HARD, null);
+		clock.advance(Duration.ofMinutes(30));
+		tracker.onCompletion(Raid.TOB, 451, RaidMode.NORMAL, null);
+		clock.advance(Duration.ofMinutes(30));
+		tracker.onCompletion(Raid.TOB, 452, RaidMode.NORMAL, null);
+
+		final RaidRecord record = tracker.getRecord(Raid.TOB);
+		assertEquals(new ModeKc(26, 26), record.modeKc(RaidMode.HARD));
+		assertEquals(new ModeKc(451, 452), record.modeKc(RaidMode.NORMAL));
+		assertEquals(Arrays.asList("KC 451", "HM 26"), record.startKcLabels());
+		// Streaks span every mode
+		assertEquals(3, record.getPersonalStreak());
+		assertEquals(3, record.getCompletions());
+		// The counts saved before modes existed are still kept up to date
+		assertEquals(Integer.valueOf(26), record.getStartKc());
+		assertEquals(Integer.valueOf(452), record.getLastKc());
+	}
+
+	@Test
+	public void purplesRememberTheirMode()
+	{
+		tracker.onCompletion(Raid.TOB, 451, RaidMode.NORMAL, null);
+		clock.advance(Duration.ofMinutes(30));
+		tracker.onCompletion(Raid.TOB, 27, RaidMode.HARD, null);
+		tracker.onPurple(Raid.TOB, SCYTHE, "Me", true);
+
+		final PurpleDrop drop = tracker.getRecord(Raid.TOB).getDrops().get(0);
+		assertEquals(27, drop.getKc());
+		assertEquals(RaidMode.HARD, drop.getMode());
+	}
+
+	@Test
+	public void missingCountIsGuessedWithinItsOnlyMode()
+	{
+		tracker.onCompletion(Raid.TOB, 26, RaidMode.HARD, null);
+		clock.advance(Duration.ofMinutes(30));
+		tracker.onCompletion(Raid.TOB, null, null, null);
+		tracker.onPurple(Raid.TOB, SCYTHE, "Me", true);
+
+		final RaidRecord record = tracker.getRecord(Raid.TOB);
+		assertEquals(new ModeKc(26, 27), record.modeKc(RaidMode.HARD));
+		assertEquals(RaidMode.HARD, record.getDrops().get(0).getMode());
+		assertEquals(27, record.getDrops().get(0).getKc());
+	}
+
+	@Test
+	public void missingCountIsntGuessedWhenTheModeIsUnknown()
+	{
+		tracker.onCompletion(Raid.TOB, 26, RaidMode.HARD, null);
+		clock.advance(Duration.ofMinutes(30));
+		tracker.onCompletion(Raid.TOB, 451, RaidMode.NORMAL, null);
+		clock.advance(Duration.ofMinutes(30));
+		tracker.onCompletion(Raid.TOB, null, null, null);
+		tracker.onPurple(Raid.TOB, SCYTHE, "Me", true);
+
+		final RaidRecord record = tracker.getRecord(Raid.TOB);
+		assertEquals(3, record.getCompletions());
+		assertEquals(new ModeKc(26, 26), record.modeKc(RaidMode.HARD));
+		assertEquals(new ModeKc(451, 451), record.modeKc(RaidMode.NORMAL));
+		assertEquals(0, record.getDrops().get(0).getKc());
+		assertNull(record.getDrops().get(0).getMode());
+	}
+
+	@Test
+	public void recordsFromBeforeModesStartTrackingThemAtTheNextRaid()
+	{
+		final RaidRecord old = new RaidRecord();
+		old.setStartKc(26);
+		old.setLastKc(26);
+		old.setCompletions(1);
+		old.setPersonalStreak(1);
+		old.setTeamStreak(1);
+		final Map<Raid, RaidRecord> records = new EnumMap<>(Raid.class);
+		records.put(Raid.TOB, old);
+		tracker.load(records);
+		assertEquals(Arrays.asList("KC 26"), old.startKcLabels());
+
+		tracker.onCompletion(Raid.TOB, 451, RaidMode.NORMAL, null);
+
+		final RaidRecord record = tracker.getRecord(Raid.TOB);
+		assertEquals(Arrays.asList("KC 451"), record.startKcLabels());
+		assertEquals(Integer.valueOf(26), record.getStartKc());
+		assertEquals(2, record.getPersonalStreak());
+		assertEquals(2, record.getCompletions());
+	}
+
+	@Test
+	public void recordsFromBeforeModesStillGuessAMissingCount()
+	{
+		final RaidRecord old = new RaidRecord();
+		old.setStartKc(400);
+		old.setLastKc(410);
+		final Map<Raid, RaidRecord> records = new EnumMap<>(Raid.class);
+		records.put(Raid.TOB, old);
+		tracker.load(records);
+
+		tracker.onCompletion(Raid.TOB, null, null, null);
+		assertEquals(Integer.valueOf(411), tracker.getRecord(Raid.TOB).getLastKc());
 	}
 
 	@Test

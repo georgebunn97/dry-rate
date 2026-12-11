@@ -2,6 +2,7 @@ package com.dryrate.data;
 
 import com.dryrate.DryRateConfig;
 import com.dryrate.Raid;
+import com.dryrate.RaidMode;
 import com.google.gson.Gson;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -104,16 +105,72 @@ public class DryRateStoreTest
 		record.setImported(true);
 
 		record.setPointsSinceKc(420);
+		record.setPointsSinceMode(RaidMode.NORMAL);
+		record.recordModeKc(RaidMode.HARD, 26);
 		record.getDrops().get(0).setPersonalPointsDryBefore(123_456L);
+		record.getDrops().get(0).setMode(RaidMode.HARD);
 		final JsonObject json = new JsonParser().parse(store.encode(record)).getAsJsonObject();
 
 		// Fields can be added (append them here); existing ones must never be renamed or removed
 		assertEquals(set("formatVersion", "startKc", "trackingSince", "lastKc", "completions", "personalStreak",
 			"teamStreak", "longestPersonalStreak", "longestTeamStreak", "drops", "imported",
-			"pointsSinceKc", "personalPointsDry", "longestPersonalPointsDry", "totalPersonalPoints"), json.keySet());
+			"pointsSinceKc", "personalPointsDry", "longestPersonalPointsDry", "totalPersonalPoints",
+			"modeKcs", "pointsSinceMode"), json.keySet());
 		assertEquals(set("itemId", "receiver", "mine", "kc", "teamDryBefore", "personalDryBefore", "timestamp",
-			"personalPointsDryBefore"), json.getAsJsonArray("drops").get(0).getAsJsonObject().keySet());
+			"personalPointsDryBefore", "mode"), json.getAsJsonArray("drops").get(0).getAsJsonObject().keySet());
+		assertEquals(set("startKc", "lastKc"), json.getAsJsonObject("modeKcs").getAsJsonObject("HARD").keySet());
+		assertEquals("HARD", json.getAsJsonArray("drops").get(0).getAsJsonObject().get("mode").getAsString());
+		assertEquals("NORMAL", json.get("pointsSinceMode").getAsString());
 		assertEquals(RaidRecord.FORMAT_VERSION, json.get("formatVersion").getAsInt());
+	}
+
+	@Test
+	public void modeNamesNeverChange()
+	{
+		// Saved as mode names in modeKcs, pointsSinceMode and each drop's mode
+		assertEquals(set("NORMAL", "ENTRY", "HARD", "CHALLENGE", "EXPERT"),
+			set(Arrays.stream(RaidMode.values()).map(Enum::name).toArray(String[]::new)));
+	}
+
+	@Test
+	public void savesFromBeforeModesLoadWithNoModes()
+	{
+		final RaidRecord record = store.decode(SAVED_BY_3_0);
+		assertTrue(record.getModeKcs().isEmpty());
+		assertNull(record.getPointsSinceMode());
+		assertNull(record.getDrops().get(0).getMode());
+		// The single count saved then is still shown until each mode has its own
+		assertEquals(Arrays.asList("KC 412"), record.startKcLabels());
+	}
+
+	@Test
+	public void savesWithModesRoundTrip()
+	{
+		final RaidRecord original = store.decode(SAVED_BY_3_0);
+		original.recordModeKc(RaidMode.NORMAL, 441);
+		original.recordModeKc(RaidMode.HARD, 26);
+		original.recordModeKc(RaidMode.HARD, 27);
+		original.getDrops().get(0).setMode(RaidMode.HARD);
+		original.setPointsSinceMode(RaidMode.HARD);
+
+		final RaidRecord copy = store.decode(store.encode(original));
+		assertEquals(original, copy);
+		assertEquals(new ModeKc(26, 27), copy.modeKc(RaidMode.HARD));
+		assertEquals(Arrays.asList("KC 441", "HM 26"), copy.startKcLabels());
+	}
+
+	@Test
+	public void modesFromANewerVersionDontBreakLoading()
+	{
+		// A mode this version doesn't know is skipped rather than making the whole save unreadable
+		final RaidRecord record = store.decode("{\"startKc\":5,\"completions\":3,\"pointsSinceMode\":\"MYTHIC\","
+			+ "\"modeKcs\":{\"MYTHIC\":{\"startKc\":1,\"lastKc\":2},\"NORMAL\":{\"startKc\":5,\"lastKc\":7}},"
+			+ "\"drops\":[{\"itemId\":1,\"kc\":2,\"mode\":\"MYTHIC\"}]}");
+		assertNotNull(record);
+		assertEquals(3, record.getCompletions());
+		assertNull(record.getPointsSinceMode());
+		assertNull(record.getDrops().get(0).getMode());
+		assertEquals(Arrays.asList("KC 5"), record.startKcLabels());
 	}
 
 	@Test

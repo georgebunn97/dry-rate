@@ -1,7 +1,9 @@
 package com.dryrate;
 
+import com.dryrate.data.ModeKc;
 import com.dryrate.data.RaidRecord;
 import com.google.common.collect.ImmutableMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import javax.annotation.Nullable;
@@ -48,9 +50,11 @@ final class ChatCommands
 	}
 
 	/**
-	 * e.g. "ToB dry streak - personal: 40, team: 5 (tracking since KC 412)"
+	 * e.g. "ToB dry streak - personal: 40, team: 5 (tracking since KC 412, HM 26)"
+	 *
+	 * @param showStartKc whether to say which KC tracking started from
 	 */
-	static String single(Raid raid, RaidRecord record)
+	static String single(Raid raid, RaidRecord record, boolean showStartKc)
 	{
 		final ChatMessageBuilder builder = new ChatMessageBuilder()
 			.append(ChatColorType.HIGHLIGHT)
@@ -78,16 +82,32 @@ final class ChatCommands
 				.append(Format.number(record.getPersonalPointsDry()))
 				.append(ChatColorType.NORMAL);
 		}
-		if (record.isTracking())
+		final List<String> starts = record.startKcLabels();
+		if (showStartKc && !starts.isEmpty())
 		{
-			builder.append(" (tracking since KC " + record.getStartKc());
-			if (record.isTrackingPoints() && !record.getPointsSinceKc().equals(record.getStartKc()))
+			builder.append(" (tracking since " + String.join(", ", starts));
+			if (record.isTrackingPoints() && !pointsStartedWithTracking(record))
 			{
-				builder.append(", points since KC " + record.getPointsSinceKc());
+				builder.append(", points since "
+					+ RaidMode.kc(record.getPointsSinceMode(), Format.number(record.getPointsSinceKc())));
 			}
 			builder.append(")");
 		}
 		return builder.build();
+	}
+
+	/**
+	 * Whether points have been tracked from the same raid as everything else, so their start needn't be repeated.
+	 */
+	private static boolean pointsStartedWithTracking(RaidRecord record)
+	{
+		final RaidMode mode = record.getPointsSinceMode();
+		if (mode == null)
+		{
+			return record.getPointsSinceKc().equals(record.getStartKc());
+		}
+		final ModeKc counts = record.modeKc(mode);
+		return counts != null && record.getPointsSinceKc().equals(counts.getStartKc());
 	}
 
 	/**

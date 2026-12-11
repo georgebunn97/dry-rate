@@ -1,5 +1,6 @@
 package com.dryrate.data;
 
+import com.dryrate.RaidMode;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -30,6 +31,11 @@ public class PurpleDrop
 	 * Completion count of the raid it dropped in.
 	 */
 	private int kc;
+	/**
+	 * Mode of the raid it dropped in, which {@link #kc} counts, or null when unknown (drops from before modes were
+	 * tracked, or raids whose mode wasn't seen).
+	 */
+	private RaidMode mode;
 	/**
 	 * Completed raids without a team purple before this one.
 	 */

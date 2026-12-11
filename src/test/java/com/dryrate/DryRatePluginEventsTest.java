@@ -1,5 +1,6 @@
 package com.dryrate;
 
+import com.dryrate.data.PurpleDrop;
 import com.dryrate.data.RaidRecord;
 import com.google.gson.Gson;
 import com.google.inject.Guice;
@@ -9,6 +10,7 @@ import com.google.inject.testing.fieldbinder.BoundFieldModule;
 import java.awt.image.BufferedImage;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -564,6 +566,16 @@ public class DryRatePluginEventsTest
 	}
 
 	@Test
+	public void dryCommandCanHideTheStartKc() throws Exception
+	{
+		doReturn(false).when(config).showStartKc();
+		start();
+		game("Your completed Chambers of Xeric count is: 412.");
+
+		assertEquals("CoX dry streak - personal: 1, team: 1", dry("!drycox"));
+	}
+
+	@Test
 	public void dryCommandLeavesOtherPlayersAlone() throws Exception
 	{
 		start();
@@ -782,6 +794,67 @@ public class DryRatePluginEventsTest
 		assertEquals(1, tob.getDrops().size());
 		assertEquals("Alice", tob.getDrops().get(0).getReceiver());
 		assertEquals(ItemID.GHRAZI_RAPIER, tob.getDrops().get(0).getItemId());
+	}
+
+	@Test
+	public void tobHardModeDoesntSetTheNormalModeStart() throws Exception
+	{
+		start();
+		tobRaidWith("Your completed Theatre of Blood: Hard Mode count is: 26.", TOB_STANDARD_YOURS);
+		tobRaidWith("Your completed Theatre of Blood count is: 451.", TOB_STANDARD_YOURS);
+		tobRaidWith("Your completed Theatre of Blood: Hard Mode count is: 27.", TOB_PURPLE_YOURS);
+
+		final RaidRecord tob = saved(Raid.TOB);
+		assertEquals(Arrays.asList("KC 451", "HM 26"), tob.startKcLabels());
+		assertEquals(3, tob.getCompletions());
+		assertEquals(0, tob.getPersonalStreak());
+		final PurpleDrop drop = tob.getDrops().get(0);
+		assertEquals(27, drop.getKc());
+		assertEquals(RaidMode.HARD, drop.getMode());
+		assertEquals("ToB dry streak - personal: 0, team: 0 (tracking since KC 451, HM 26)", dry("!drytob"));
+	}
+
+	@Test
+	public void coxAndToaModesKeepTheirOwnCounts() throws Exception
+	{
+		start();
+		game("Your completed Chambers of Xeric Challenge Mode count is: 57.");
+		tick.addAndGet(1000);
+		game("Your completed Chambers of Xeric count is: 900.");
+		assertEquals(Arrays.asList("KC 900", "CM 57"), saved(Raid.COX).startKcLabels());
+
+		enterRegion(TOA_WARDENS);
+		game("Your completed Tombs of Amascut: Expert Mode count is: 120.");
+		toaTomb(false, false);
+		enterRegion(-1);
+		toaRaid(300, false, false);
+		assertEquals(Arrays.asList("KC 300", "Expert 120"), saved(Raid.TOA).startKcLabels());
+	}
+
+	@Test
+	public void savesFromBeforeModesKeepEverything() throws Exception
+	{
+		// Exactly what the previous release saved after a Hard Mode raid, with a purple already logged
+		savedConfig.put(profile + ":dryrate.record_TOB", "{\"formatVersion\":1,\"startKc\":26,\"trackingSince\":1764000000000,"
+			+ "\"lastKc\":26,\"completions\":4,\"personalStreak\":3,\"teamStreak\":2,\"longestPersonalStreak\":3,"
+			+ "\"longestTeamStreak\":2,\"drops\":[{\"itemId\":22486,\"receiver\":\"Alice\",\"mine\":false,\"kc\":24,"
+			+ "\"teamDryBefore\":1,\"personalDryBefore\":0,\"timestamp\":1764100000000}],\"imported\":false}");
+		start();
+		assertEquals("ToB dry streak - personal: 3, team: 2 (tracking since KC 26)", dry("!drytob"));
+
+		tobRaidWith("Your completed Theatre of Blood count is: 451.", TOB_STANDARD_YOURS);
+
+		final RaidRecord tob = saved(Raid.TOB);
+		assertEquals(5, tob.getCompletions());
+		assertEquals(4, tob.getPersonalStreak());
+		assertEquals(3, tob.getTeamStreak());
+		assertEquals(1764000000000L, tob.getTrackingSince());
+		assertEquals(Integer.valueOf(26), tob.getStartKc());
+		assertEquals(1, tob.getDrops().size());
+		assertEquals("Alice", tob.getDrops().get(0).getReceiver());
+		assertEquals(24, tob.getDrops().get(0).getKc());
+		assertNull(tob.getDrops().get(0).getMode());
+		assertEquals("ToB dry streak - personal: 4, team: 3 (tracking since KC 451)", dry("!drytob"));
 	}
 
 	@Test
@@ -1012,6 +1085,11 @@ public class DryRatePluginEventsTest
 
 	private void tobRaid(Integer kc, int... chestForms)
 	{
+		tobRaidWith(kc == null ? null : "Your completed Theatre of Blood count is: " + kc + ".", chestForms);
+	}
+
+	private void tobRaidWith(String completionMessage, int... chestForms)
+	{
 		final String[] party = new String[chestForms.length];
 		party[0] = ME;
 		for (int i = 1; i < party.length; i++)
@@ -1019,9 +1097,9 @@ public class DryRatePluginEventsTest
 			party[i] = "Raider " + i;
 		}
 		tobParty(party);
-		if (kc != null)
+		if (completionMessage != null)
 		{
-			game("Your completed Theatre of Blood count is: " + kc + ".");
+			game(completionMessage);
 		}
 		for (int i = 0; i < chestForms.length; i++)
 		{
@@ -1141,6 +1219,18 @@ public class DryRatePluginEventsTest
 			tick.incrementAndGet();
 			plugin.onGameTick(new GameTick());
 		}
+	}
+
+	/**
+	 * The local player's own !dry command, as it reads once the plugin has replaced it.
+	 */
+	private String dry(String command)
+	{
+		final MessageNode node = mock(MessageNode.class);
+		dryCommand.accept(new ChatMessage(node, ChatMessageType.PUBLICCHAT, ME, command, null, 0), command);
+		final ArgumentCaptor<String> text = ArgumentCaptor.forClass(String.class);
+		verify(node).setRuneLiteFormatMessage(text.capture());
+		return Text.removeTags(text.getValue());
 	}
 
 	private RaidRecord saved(Raid raid)

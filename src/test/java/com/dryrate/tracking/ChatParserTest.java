@@ -6,6 +6,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import com.dryrate.Raid;
+import com.dryrate.RaidMode;
 import org.junit.Test;
 
 public class ChatParserTest
@@ -21,6 +22,19 @@ public class ChatParserTest
 		assertCompletion("Your completed Tombs of Amascut: Expert Mode count is: 3.", Raid.TOA, 3);
 		assertCompletion("Your completed Tombs of Amascut: Entry Mode count is: 7.", Raid.TOA, 7);
 		assertCompletion("Your completed Fractured Archive count is: <col=ff0000>12</col>.", Raid.TFA, 12);
+	}
+
+	@Test
+	public void readsEachCompletionsMode()
+	{
+		assertMode("Your completed Chambers of Xeric count is: 138.", RaidMode.NORMAL);
+		assertMode("Your completed Chambers of Xeric Challenge Mode count is: 57.", RaidMode.CHALLENGE);
+		assertMode("Your completed Theatre of Blood count is: 1,951.", RaidMode.NORMAL);
+		assertMode("Your completed Theatre of Blood: Hard Mode count is: 2.", RaidMode.HARD);
+		assertMode("Your completed Tombs of Amascut count is: 101.", RaidMode.NORMAL);
+		assertMode("Your completed Tombs of Amascut: Expert Mode count is: 3.", RaidMode.EXPERT);
+		assertMode("Your completed Tombs of Amascut: Entry Mode count is: 7.", RaidMode.ENTRY);
+		assertMode("Your completed Fractured Archive count is: 12.", RaidMode.NORMAL);
 	}
 
 	@Test
@@ -155,5 +169,12 @@ public class ChatParserTest
 		assertNotNull(message, completion);
 		assertEquals(raid, completion.getRaid());
 		assertEquals(kc, completion.getKc());
+	}
+
+	private static void assertMode(String message, RaidMode mode)
+	{
+		final ChatParser.Completion completion = ChatParser.parseCompletion(message);
+		assertNotNull(message, completion);
+		assertEquals(message, mode, completion.getMode());
 	}
 }

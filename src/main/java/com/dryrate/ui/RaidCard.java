@@ -2,6 +2,7 @@ package com.dryrate.ui;
 
 import com.dryrate.Format;
 import com.dryrate.Raid;
+import com.dryrate.RaidMode;
 import com.dryrate.UniqueItem;
 import com.dryrate.data.PurpleDrop;
 import com.dryrate.data.RaidRecord;
@@ -60,11 +61,16 @@ class RaidCard extends JPanel
 	private final StatTile pointsTile = new StatTile("Personal points", Theme.PERSONAL);
 	private final JPanel details = new JPanel();
 	private final Consumer<Raid> onReset;
+	/**
+	 * Whether the subtitle says which KC tracking started from.
+	 */
+	private final boolean showStartKc;
 
 	private RaidRecord record = new RaidRecord();
 
-	RaidCard(Raid raid, ItemManager itemManager, Consumer<Raid> onToggle, Consumer<Raid> onReset)
+	RaidCard(Raid raid, ItemManager itemManager, Consumer<Raid> onToggle, Consumer<Raid> onReset, boolean showStartKc)
 	{
+		this.showStartKc = showStartKc;
 		this.raid = raid;
 		this.itemManager = itemManager;
 		this.onReset = onReset;
@@ -178,7 +184,7 @@ class RaidCard extends JPanel
 
 		if (record.isTracking())
 		{
-			subtitle.setText("Tracking since KC " + format(record.getStartKc()));
+			subtitle.setText("Tracking since " + String.join(" \u00B7 ", record.startKcLabels()));
 			subtitle.setToolTipText("First tracked " + DATE.format(Instant.ofEpochMilli(record.getTrackingSince()))
 				+ " - " + format(record.getCompletions()) + " completions tracked"
 				+ (record.isImported() ? ", including streaks carried over from the previous version" : ""));
@@ -206,8 +212,8 @@ class RaidCard extends JPanel
 			if (record.isTrackingPoints())
 			{
 				pointsTile.setValue(Format.number(record.getPersonalPointsDry()));
-				pointsTile.setToolTipText("Your points since a purple in your name, tracked since KC "
-					+ format(record.getPointsSinceKc()));
+				pointsTile.setToolTipText("Your points since a purple in your name, tracked since "
+					+ RaidMode.kc(record.getPointsSinceMode(), format(record.getPointsSinceKc())));
 			}
 			else
 			{
@@ -216,6 +222,8 @@ class RaidCard extends JPanel
 			}
 		}
 
+		// The other states have no KC in them and say whether tracking has started, so only this one is hidden
+		subtitle.setVisible(showStartKc || !record.isTracking());
 		setExpanded(expanded);
 	}
 
@@ -454,7 +462,7 @@ class RaidCard extends JPanel
 		meta.setOpaque(false);
 		meta.add(shrinkable(Theme.label(who, FontManager.getRunescapeSmallFont(), drop.isMine() ? Theme.PERSONAL : Theme.TEXT_MUTED)), BorderLayout.CENTER);
 		final Long pointsDry = drop.isMine() ? drop.getPersonalPointsDryBefore() : null;
-		meta.add(Theme.small("KC " + (drop.getKc() > 0 ? format(drop.getKc()) : "?") + " \u00B7 " + format(dry) + " dry"
+		meta.add(Theme.small(RaidMode.kc(drop.getMode(), drop.getKc() > 0 ? format(drop.getKc()) : "?") + " \u00B7 " + format(dry) + " dry"
 			+ (pointsDry != null ? " \u00B7 " + Format.compact(pointsDry) : "")), BorderLayout.EAST);
 		text.add(meta);
 		row.add(text, BorderLayout.CENTER);

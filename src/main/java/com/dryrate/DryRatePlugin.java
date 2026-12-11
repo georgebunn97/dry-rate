@@ -163,20 +163,20 @@ public class DryRatePlugin extends Plugin
 	 */
 	private boolean toaRaidInProgress;
 	/**
-	 * The count from the Tombs of Amascut completion message, if one was seen. Only used to label the raid.
+	 * The Tombs of Amascut completion message, if one was seen. Only used to label the raid with its count.
 	 */
-	private Integer toaKc;
+	private ChatParser.Completion toaCompletion;
 
 	private final TobLootRoom tobLootRoom = new TobLootRoom();
 	/**
-	 * The count from the Theatre of Blood completion message, if one was seen. Only used to label the raid.
+	 * The Theatre of Blood completion message, if one was seen. Only used to label the raid with its count.
 	 */
-	private Integer tobKc;
+	private ChatParser.Completion tobCompletion;
 
 	/**
-	 * The count from this raid's completion message, if one was seen. Only used to label the raid.
+	 * This raid's completion message, if one was seen. Only used to label the raid with its count.
 	 */
-	private Integer tfaKc;
+	private ChatParser.Completion tfaCompletion;
 	private boolean tfaFlamesSeen;
 	private boolean tfaTeamPurple;
 	private int tfaResolveTick = -1;
@@ -245,7 +245,7 @@ public class DryRatePlugin extends Plugin
 	@Subscribe
 	public void onConfigChanged(ConfigChanged event)
 	{
-		if (DryRateConfig.GROUP.equals(event.getGroup()) && event.getKey().startsWith("track"))
+		if (DryRateConfig.GROUP.equals(event.getGroup()) && (event.getKey().startsWith("track") || event.getKey().equals("showStartKc")))
 		{
 			refreshPanel();
 		}
@@ -280,20 +280,20 @@ public class DryRatePlugin extends Plugin
 					if (raid == Raid.TFA)
 					{
 						// Counted in the loot room; the message only labels the raid with its count
-						tfaKc = completion.getKc();
+						tfaCompletion = completion;
 						return;
 					}
 					if (raid == Raid.TOB)
 					{
-						tobKc = completion.getKc();
+						tobCompletion = completion;
 						return;
 					}
 					if (raid == Raid.TOA)
 					{
-						toaKc = completion.getKc();
+						toaCompletion = completion;
 						return;
 					}
-					tracker.onCompletion(raid, completion.getKc(), personalPoints(raid));
+					tracker.onCompletion(raid, completion.getKc(), completion.getMode(), personalPoints(raid));
 					pendingSummaries.put(completion.getRaid(), client.getTickCount() + SUMMARY_DELAY_TICKS);
 				}
 				return;
@@ -454,7 +454,7 @@ public class DryRatePlugin extends Plugin
 		final String response;
 		if (raid != null)
 		{
-			response = ChatCommands.single(raid, tracker.getRecord(raid));
+			response = ChatCommands.single(raid, tracker.getRecord(raid), config.showStartKc());
 		}
 		else
 		{
@@ -526,11 +526,11 @@ public class DryRatePlugin extends Plugin
 	 */
 	private void resolveTfaRaid()
 	{
-		final Integer kc = tfaKc;
+		final ChatParser.Completion completion = tfaCompletion;
 		final boolean teamPurple = tfaTeamPurple;
 		// Stays set until the player leaves, so the rest of this visit isn't counted again
 		tfaResolveTick = -1;
-		tfaKc = null;
+		tfaCompletion = null;
 
 		if (client.getVarbitValue(VarbitID.TFA_CLIENT_SPECTATE_MODE) >= 2)
 		{
@@ -539,13 +539,13 @@ public class DryRatePlugin extends Plugin
 		}
 		final boolean personalPurple = teamPurple && client.getVarbitValue(VarbitID.TFA_VAULT_OWN_CHEST) == 0;
 
-		log.debug("TFA KC {} settled: team purple {}, yours {}", kc, teamPurple, personalPurple);
-		settle(Raid.TFA, kc, teamPurple, personalPurple);
+		log.debug("TFA {} settled: team purple {}, yours {}", completion, teamPurple, personalPurple);
+		settle(Raid.TFA, completion, teamPurple, personalPurple);
 	}
 
 	private void clearTfaRaid()
 	{
-		tfaKc = null;
+		tfaCompletion = null;
 		tfaFlamesSeen = false;
 		tfaTeamPurple = false;
 		tfaResolveTick = -1;
@@ -558,10 +558,10 @@ public class DryRatePlugin extends Plugin
 	{
 		if (client.getVarbitValue(VarbitID.TOB_CLIENT_PARTYSTATUS) <= TOB_OUTSIDE)
 		{
-			if (tobLootRoom.getPartySize() > 0 || tobKc != null)
+			if (tobLootRoom.getPartySize() > 0 || tobCompletion != null)
 			{
 				tobLootRoom.reset();
-				tobKc = null;
+				tobCompletion = null;
 			}
 			return;
 		}
@@ -596,8 +596,8 @@ public class DryRatePlugin extends Plugin
 		}
 
 		toaRaidInProgress = false;
-		final Integer kc = toaKc;
-		toaKc = null;
+		final ChatParser.Completion completion = toaCompletion;
+		toaCompletion = null;
 
 		final boolean teamPurple = client.getVarbitValue(VarbitID.TOA_VAULT_SARCOPHAGUS) % 2 != 0;
 		boolean yourPurple = teamPurple;
@@ -610,8 +610,8 @@ public class DryRatePlugin extends Plugin
 			}
 		}
 
-		log.debug("ToA KC {} settled: team purple {}, yours {}", kc, teamPurple, yourPurple);
-		settle(Raid.TOA, kc, teamPurple, yourPurple);
+		log.debug("ToA {} settled: team purple {}, yours {}", completion, teamPurple, yourPurple);
+		settle(Raid.TOA, completion, teamPurple, yourPurple);
 	}
 
 	private boolean isInToa()
@@ -623,9 +623,16 @@ public class DryRatePlugin extends Plugin
 	/**
 	 * Counts a raid whose loot room has shown its result, and posts the one chat message for it.
 	 */
-	private void settle(Raid raid, @Nullable Integer kc, boolean teamPurple, boolean yourPurple)
+	private void settle(Raid raid, @Nullable ChatParser.Completion completion, boolean teamPurple, boolean yourPurple)
 	{
-		tracker.onCompletion(raid, kc, null);
+		if (completion != null)
+		{
+			tracker.onCompletion(raid, completion.getKc(), completion.getMode(), null);
+		}
+		else
+		{
+			tracker.onCompletion(raid, null, null, null);
+		}
 		if (yourPurple)
 		{
 			tracker.onPersonalPurpleSeen(raid, localPlayerName());
@@ -648,11 +655,11 @@ public class DryRatePlugin extends Plugin
 
 	private void settleTobRaid(TobLootRoom.Outcome outcome)
 	{
-		final Integer kc = tobKc;
-		tobKc = null;
+		final ChatParser.Completion completion = tobCompletion;
+		tobCompletion = null;
 
-		log.debug("ToB KC {} settled: {}", kc, outcome);
-		settle(Raid.TOB, kc, outcome.isTeamPurple(), outcome.isYourPurple());
+		log.debug("ToB {} settled: {}", completion, outcome);
+		settle(Raid.TOB, completion, outcome.isTeamPurple(), outcome.isYourPurple());
 	}
 
 	private boolean isInTfaParty(String name)
@@ -711,9 +718,9 @@ public class DryRatePlugin extends Plugin
 		pendingSummaries.clear();
 		clearTfaRaid();
 		tobLootRoom.reset();
-		tobKc = null;
+		tobCompletion = null;
 		toaRaidInProgress = false;
-		toaKc = null;
+		toaCompletion = null;
 		if (!store.hasProfile())
 		{
 			tracker.load(new EnumMap<>(Raid.class));
@@ -773,6 +780,7 @@ public class DryRatePlugin extends Plugin
 	private void refreshPanel()
 	{
 		final Map<Raid, RaidRecord> snapshots = new EnumMap<>(Raid.class);
+		final boolean showStartKc = config.showStartKc();
 		for (Raid raid : Raid.values())
 		{
 			if (isTracked(raid))
@@ -784,7 +792,7 @@ public class DryRatePlugin extends Plugin
 		{
 			if (panel != null)
 			{
-				panel.rebuild(snapshots);
+				panel.rebuild(snapshots, showStartKc);
 			}
 		});
 	}

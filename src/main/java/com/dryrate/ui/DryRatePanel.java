@@ -29,6 +29,7 @@ public class DryRatePanel extends PluginPanel
 	private final ItemManager itemManager;
 	private final JPanel cardList = new JPanel();
 	private final Map<Raid, RaidCard> cards = new EnumMap<>(Raid.class);
+	private boolean showStartKc = true;
 	private final Set<Raid> expanded = EnumSet.noneOf(Raid.class);
 
 	@Setter
@@ -67,8 +68,9 @@ public class DryRatePanel extends PluginPanel
 	/**
 	 * Replaces every card, e.g. after an account switch or when raids are toggled in the config.
 	 */
-	public void rebuild(Map<Raid, RaidRecord> records)
+	public void rebuild(Map<Raid, RaidRecord> records, boolean showStartKc)
 	{
+		this.showStartKc = showStartKc;
 		cardList.removeAll();
 		cards.clear();
 
@@ -83,7 +85,7 @@ public class DryRatePanel extends PluginPanel
 		for (Map.Entry<Raid, RaidRecord> entry : records.entrySet())
 		{
 			final Raid raid = entry.getKey();
-			final RaidCard card = new RaidCard(raid, itemManager, this::toggle, this::confirmReset);
+			final RaidCard card = new RaidCard(raid, itemManager, this::toggle, this::confirmReset, showStartKc);
 			card.setRecord(entry.getValue(), expanded.contains(raid));
 			cards.put(raid, card);
 			cardList.add(card);

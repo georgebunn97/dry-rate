@@ -1,6 +1,7 @@
 package com.dryrate.tracking;
 
 import com.dryrate.Raid;
+import com.dryrate.RaidMode;
 import com.dryrate.RaidUnique;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -46,6 +47,7 @@ public final class ChatParser
 	public static class Completion
 	{
 		Raid raid;
+		RaidMode mode;
 		int kc;
 	}
 
@@ -78,7 +80,7 @@ public final class ChatParser
 
 		try
 		{
-			return new Completion(raid, Integer.parseInt(m.group(2).replace(",", "")));
+			return new Completion(raid, RaidMode.fromCompletionName(m.group(1)), Integer.parseInt(m.group(2).replace(",", "")));
 		}
 		catch (NumberFormatException e)
 		{

@@ -108,4 +108,16 @@ public interface DryRateConfig extends Config
 	{
 		return true;
 	}
+
+	@ConfigItem(
+		keyName = "showStartKc",
+		name = "Show tracking start KC",
+		description = "Show the KC tracking started from in the side panel and in the !dry commands",
+		section = chatSection,
+		position = 3
+	)
+	default boolean showStartKc()
+	{
+		return true;
+	}
 }

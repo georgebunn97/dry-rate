@@ -13,7 +13,7 @@ RuneLite Plugin Hub plugin (`dry-rate-tracker`) tracking purple dry streaks for 
 ## Saved data
 
 Users' streaks are stored in RuneLite config under group `dryrate`, keys `record_<RAID>` (per account), as JSON of
-`RaidRecord` / `PurpleDrop`. Never rename those keys, the `Raid` enum constants or any stored field: it makes existing
+`RaidRecord` / `PurpleDrop` / `ModeKc`. Never rename those keys, the `Raid` or `RaidMode` enum constants or any stored field: it makes existing
 data unreadable. `DryRateStoreTest` fails if that happens. For an intentional format change, bump
 `RaidRecord.FORMAT_VERSION` and convert older saves when loading.
 

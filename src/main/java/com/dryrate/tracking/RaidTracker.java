@@ -1,6 +1,7 @@
 package com.dryrate.tracking;
 
 import com.dryrate.Raid;
+import com.dryrate.RaidMode;
 import com.dryrate.UniqueItem;
 import com.dryrate.data.PurpleDrop;
 import com.dryrate.data.RaidRecord;
@@ -72,6 +73,8 @@ public class RaidTracker
 		@Nullable
 		final Integer kc;
 		@Nullable
+		final RaidMode mode;
+		@Nullable
 		final Integer personalPoints;
 		final List<PurpleDrop> drops = new ArrayList<>();
 		boolean teamPurple;
@@ -121,21 +124,32 @@ public class RaidTracker
 
 	public void onCompletion(Raid raid, int kc)
 	{
-		onCompletion(raid, kc, null);
+		onCompletion(raid, kc, RaidMode.NORMAL, null);
+	}
+
+	public void onCompletion(Raid raid, @Nullable Integer kc, @Nullable Integer personalPoints)
+	{
+		onCompletion(raid, kc, kc == null ? null : RaidMode.NORMAL, personalPoints);
 	}
 
 	/**
 	 * @param kc             the raid's completion count, or null if the game didn't say; the next count after the
-	 *                       last known one is used instead
+	 *                       last known one in the same mode is used instead
+	 * @param mode           the mode the count belongs to, or null if unknown; when only one mode has been tracked,
+	 *                       that one is assumed
 	 * @param personalPoints the local player's points from this raid, or null for raids without points
 	 */
-	public void onCompletion(Raid raid, @Nullable Integer kc, @Nullable Integer personalPoints)
+	public void onCompletion(Raid raid, @Nullable Integer kc, @Nullable RaidMode mode, @Nullable Integer personalPoints)
 	{
 		final Instant now = clock.instant();
 		final RaidRecord record = getRecord(raid);
-		if (kc == null && record.getLastKc() != null)
+		if (mode == null)
 		{
-			kc = record.getLastKc() + 1;
+			mode = record.onlyMode();
+		}
+		if (kc == null)
+		{
+			kc = nextKc(record, mode);
 		}
 
 		if (personalPoints != null)
@@ -144,12 +158,14 @@ public class RaidTracker
 			if (!record.isTrackingPoints())
 			{
 				record.setPointsSinceKc(kc);
+				record.setPointsSinceMode(kc == null ? null : mode);
 			}
 			record.setPersonalPointsDry(record.getPersonalPointsDry() + points);
 			record.setTotalPersonalPoints(record.getTotalPersonalPoints() + points);
 			record.setLongestPersonalPointsDry(Math.max(record.getLongestPersonalPointsDry(), record.getPersonalPointsDry()));
 		}
 
+		// The counts saved before modes were tracked are kept up to date too, so nothing reading them changes
 		if (!record.isTracking() && kc != null)
 		{
 			record.setStartKc(kc);
@@ -161,6 +177,10 @@ public class RaidTracker
 		if (kc != null)
 		{
 			record.setLastKc(kc);
+			if (mode != null)
+			{
+				record.recordModeKc(mode, kc);
+			}
 		}
 		record.setCompletions(record.getCompletions() + 1);
 		record.setPersonalStreak(record.getPersonalStreak() + 1);
@@ -168,7 +188,7 @@ public class RaidTracker
 		record.setLongestPersonalStreak(Math.max(record.getLongestPersonalStreak(), record.getPersonalStreak()));
 		record.setLongestTeamStreak(Math.max(record.getLongestTeamStreak(), record.getTeamStreak()));
 
-		windows.put(raid, new Window(now, kc, personalPoints));
+		windows.put(raid, new Window(now, kc, kc == null ? null : mode, personalPoints));
 
 		pending.removeIf(s -> isExpired(s.at, now));
 		final Iterator<Signal> it = pending.iterator();
@@ -223,6 +243,24 @@ public class RaidTracker
 	}
 
 	// ------------------------------------------------------------------ internals
+
+	/**
+	 * The count a raid whose message wasn't seen most likely had: one after the last in its mode. Records from before
+	 * modes were tracked only have one count to go on.
+	 */
+	@Nullable
+	private static Integer nextKc(RaidRecord record, @Nullable RaidMode mode)
+	{
+		if (mode != null && record.modeKc(mode) != null)
+		{
+			return record.modeKc(mode).getLastKc() + 1;
+		}
+		if (record.getModeKcs().isEmpty() && record.getLastKc() != null)
+		{
+			return record.getLastKc() + 1;
+		}
+		return null;
+	}
 
 	private Result handle(Signal signal, boolean allowPending)
 	{
@@ -416,6 +454,7 @@ public class RaidTracker
 		drop.setReceiver(receiver);
 		drop.setMine(mine);
 		drop.setKc(window.kc == null ? 0 : window.kc);
+		drop.setMode(window.mode);
 		drop.setTimestamp(clock.millis());
 		return drop;
 	}
